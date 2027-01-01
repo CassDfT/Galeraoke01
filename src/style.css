@@ -363,3 +363,6 @@ body { background: var(--noite); -webkit-text-size-adjust: 100%; }
 .app .celebra { margin: 10px 0 0 !important; font: 400 20px/1.25 var(--letra); color: var(--amarelo); }
 .app .motiva { padding: 16px; border-radius: 16px; background: linear-gradient(115deg, #2B3A9E, #6A1FC2); }
 .app .motiva p { font-weight: 700; font-size: 17px; }
+
+.app .room-name { font: 400 26px/1.1 var(--letra); color: var(--amarelo); margin-bottom: 10px; overflow-wrap: anywhere; }
+.tv .room-name { font-size: calc(var(--u) * 2.6); margin-bottom: calc(var(--u) * 1); }

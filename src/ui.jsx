@@ -586,7 +586,7 @@ function Profile({ state, saved, onSave }) {
   )
 }
 
-const Invite = ({ link, code }) => <div class="invite"><QR text={link} /><div><p>Aponte a câmera ou digite o código</p><strong class="bigcode">{code}</strong></div></div>
+const Invite = ({ link, code, name }) => <div class="invite"><QR text={link} /><div>{name && <p class="room-name">{name}</p>}<p>Aponte a câmera ou digite o código</p><strong class="bigcode">{code}</strong></div></div>
 
 function Rename({ room, name }) {
   const [v, setV] = useState(name || '')
@@ -605,7 +605,7 @@ function PartySheet({ room, state, link, clientId, demo, onClose }) {
   const here = state.stage && state.stage.client === clientId
   return (
     <Sheet title="A festa" onClose={onClose}>
-      <Invite link={link} code={room.code} />
+      <Invite link={link} code={room.code} name={state.meta.name} />
       {navigator.share && !demo && <button class="wide" onClick={() => navigator.share({ title: 'Karaokê da Galera', text: `Entra na sala ${room.code}`, url: link }).catch(() => {})}>Enviar o link</button>}
       <h3>Quem está aqui</h3>
       <div class="chips">{entries(state.people).map((p) => <span key={p.id} class={p.online ? 'chip' : 'chip off'}><Face p={p} />{p.name}{state.meta.host === p.id ? ' (host)' : ''}</span>)}</div>
@@ -786,12 +786,12 @@ function Tv({ room, state, app }) {
       <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} people={state.people} />
       <div class="tv-left">
         <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />
-        {!now && <div class="tv-idle"><h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1><p>{people.length ? 'Coloque uma música na fila para começar' : 'Entre na sala pelo celular'}</p><div class="tv-faces">{people.map((x) => <span key={x.id}><Face p={x} size="big" />{x.name}</span>)}</div></div>}
+        {!now && <div class="tv-idle"><h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1><p>{state.meta.name ? state.meta.name + ' · ' : ''}{people.length ? 'Coloque uma música na fila para começar' : 'Entre na sala pelo celular'}</p><div class="tv-faces">{people.map((x) => <span key={x.id}><Face p={x} size="big" />{x.name}</span>)}</div></div>}
         {now && now.phase === 'score' && <div class="tv-score"><Score room={room} state={state} key={now.songId} /></div>}
         {playing && <p class="tv-now"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{state.playback && state.playback.state === 'blocked' ? 'Toque no vídeo ou aperte OK para começar' : state.songs[now.songId].title}</span><Progress room={room} playback={state.playback} /></span></p>}
       </div>
       <aside class="tv-side">
-        <Invite link={link} code={room.code} />
+        <Invite link={link} code={room.code} name={state.meta.name} />
         <h2>Próximas</h2>
         {next.length ? <ol>{next.map((s) => <li key={s.id}><Face p={person(state, s.singer)} /><div><strong>{person(state, s.singer).name}</strong><span>{s.title}</span></div></li>)}</ol> : <p>Ninguém na fila ainda</p>}
       </aside>
