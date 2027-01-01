@@ -1,0 +1,19 @@
+{
+  "name": "karaoke-da-galera",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.1",
+    "@fontsource/bowlby-one": "^6.0.0",
+    "firebase": "^13.5.1",
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        "meta": {
+          ".write": "auth != null && newData.child('host').val() === auth.uid && (!data.exists() || data.child('host').val() === auth.uid)",
+          ".validate": "$code.matches(/^[A-Z]{5}$/) && newData.hasChildren(['host', 'createdAt'])"
+        },
+        "people": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms/' + $code + '/meta').exists()",
+            ".validate": "newData.hasChildren(['name', 'color', 'avatar'])",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+            "color": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9A-F]{6}$/)" },
+            "avatar": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "online": { ".validate": "newData.isBoolean()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "stage": {
+          ".write": "auth != null && (root.child('rooms/' + $code + '/meta/host').val() === auth.uid || (data.child('uid').val() === auth.uid && newData.child('uid').val() === auth.uid))"
+        },
+        "stageRequests": {
+          "$uid": {
+            ".write": "auth != null && root.child('rooms/' + $code + '/meta').exists() && (auth.uid === $uid || root.child('rooms/' + $code + '/meta/host').val() === auth.uid)",
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          }
+        },
+        "songs": {
+          "$id": {
+            ".write": "auth != null && (root.child('rooms/' + $code + '/stage/uid').val() === auth.uid || (!data.exists() && newData.child('by').val() === auth.uid && root.child('rooms/' + $code + '/people/' + auth.uid).exists()) || (data.exists() && (data.child('status').val() === 'offered' || data.child('status').val() === 'queued') && (data.child('by').val() === auth.uid || data.child('singer').val() === auth.uid || root.child('rooms/' + $code + '/meta/host').val() === auth.uid)))",
+            ".validate": "newData.hasChildren(['videoId', 'title', 'by', 'singer', 'status', 'addedAt']) && (!data.exists() || (newData.child('by').val() === data.child('by').val() && newData.child('videoId').val() === data.child('videoId').val())) && (newData.child('singer').val() === newData.child('by').val() || newData.child('singer').val() === data.child('singer').val() || (!data.exists() && newData.child('status').val() === 'offered')) && (newData.child('status').val() === 'offered' || newData.child('status').val() === 'queued' || root.child('rooms/' + $code + '/stage/uid').val() === auth.uid) && (newData.child('status').val() !== 'queued' || newData.child('singer').val() === newData.child('by').val() || data.child('status').val() === 'queued' || data.child('singer').val() === auth.uid)",
+            "videoId": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{11}$/)" },
+            "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120" }
+          }
+        },
+        "votes": {
+          "$song": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('rooms/' + $code + '/people/' + auth.uid).exists() && root.child('rooms/' + $code + '/now/songId').val() === $song && root.child('rooms/' + $code + '/now/phase').val() === 'play' && root.child('rooms/' + $code + '/now/singer').val() !== auth.uid",
+              ".validate": "newData.hasChildren(['fogo', 'amor', 'palma', 'riso', 'tomate']) && newData.child('fogo').val() + newData.child('amor').val() + newData.child('palma').val() + newData.child('riso').val() + newData.child('tomate').val() <= 10",
+              "$emoji": { ".validate": "newData.isNumber() && newData.val() >= 0 && $emoji.matches(/^(fogo|amor|palma|riso|tomate)$/)" }
+            }
+          }
+        },
+        "now": { ".write": "auth != null && root.child('rooms/' + $code + '/stage/uid').val() === auth.uid" },
+        "playback": { ".write": "auth != null && root.child('rooms/' + $code + '/stage/uid').val() === auth.uid" },
+        "cmd": {
+          "$id": {
+            ".write": "auth != null && ((!newData.exists() && root.child('rooms/' + $code + '/stage/uid').val() === auth.uid) || (!data.exists() && newData.exists() && (root.child('rooms/' + $code + '/meta/host').val() === auth.uid || root.child('rooms/' + $code + '/now/singer').val() === auth.uid)))",
+            ".validate": "newData.hasChildren(['type', 'songId'])"
+          }
+        },
+        "settings": {
+          ".write": "auth != null && (root.child('rooms/' + $code + '/meta/host').val() === auth.uid || root.child('rooms/' + $code + '/now/singer').val() === auth.uid)",
+          "delay": { ".validate": "newData.isNumber() && newData.val() >= -1000 && newData.val() <= 3000" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

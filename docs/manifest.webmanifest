@@ -1,0 +1,12 @@
+{
+  "name": "Karaokê da Galera",
+  "short_name": "Karaokê",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1F2BC4",
+  "theme_color": "#1F2BC4",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
+}

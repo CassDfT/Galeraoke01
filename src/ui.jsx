@@ -1,0 +1,644 @@
+import { h, Fragment } from 'preact'
+import { useState, useEffect, useRef, useMemo } from 'preact/hooks'
+import qrcode from 'qrcode-generator'
+import { EMOJIS, COLORS, AVATARS, MAX_VOTES, OFFER_MS, CALL_MS, newCode, cleanCode, parseYouTube, entries, fairQueue, voteTotal, nightSummary } from './logic.js'
+import { Engine, returnSong } from './engine.js'
+import { Follower } from './sync.js'
+import { jingle, ding, buzz } from './sound.js'
+import { lookupVideo, searchUrl } from './youtube.js'
+import { drawCard, shareCard } from './card.js'
+
+const GHOST = { name: 'Alguém', color: '#F3E3C3', avatar: '👻' }
+const person = (s, uid) => (s.people && s.people[uid]) || GHOST
+
+function useTick(ms, on = true) {
+  const [, set] = useState(0)
+  useEffect(() => { if (!on) return; const t = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(t) }, [ms, on])
+}
+
+/** Mantém a tela acesa enquanto `on`. */
+function useAwake(on) {
+  useEffect(() => {
+    if (!on || !navigator.wakeLock) return
+    let lock = null, off = false
+    const ask = () => navigator.wakeLock.request('screen').then((l) => { if (off) l.release(); else lock = l }, () => {})
+    const again = () => { if (document.visibilityState === 'visible') ask() }
+    ask()
+    document.addEventListener('visibilitychange', again)
+    return () => { off = true; document.removeEventListener('visibilitychange', again); if (lock) lock.release() }
+  }, [on])
+}
+
+// sorteia entre as livres, para duas pessoas entrando juntas não ficarem com a mesma cor
+function pickColor(used) {
+  const free = COLORS.filter((c) => used.indexOf(c) < 0)
+  const from = free.length ? free : COLORS
+  return from[Math.floor(Math.random() * from.length)]
+}
+
+// ---------- peças ----------
+
+const Face = ({ p, size = '' }) => <span class={'face ' + size} style={{ background: p.color }} aria-hidden="true">{p.avatar}</span>
+
+function QR({ text }) {
+  const svg = useMemo(() => {
+    const q = qrcode(0, 'M')
+    q.addData(text)
+    q.make()
+    return q.createSvgTag({ cellSize: 4, margin: 12, scalable: true })
+  }, [text])
+  return <div class="qr" role="img" aria-label="QR Code para entrar na sala" dangerouslySetInnerHTML={{ __html: svg }} />
+}
+
+function Sheet({ title, onClose, children }) {
+  return (
+    <div class="veil" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+        <header class="sheet-head"><h2>{title}</h2><button class="plain" onClick={onClose}>Fechar</button></header>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Nome que se preenche como letra de videokê enquanto o tempo passa. */
+const Sung = ({ text, part }) => <span class="sung" style={{ '--f': Math.round(part * 100) + '%' }}>{text}</span>
+
+/** Chuva de emojis: fica atrás de tudo, inclusive do vídeo, que nunca é coberto. */
+function Rain({ votes, songId }) {
+  const box = useRef()
+  const seen = useRef({ song: null, counts: {} })
+  useEffect(() => {
+    const first = seen.current.song !== songId
+    const before = first ? {} : seen.current.counts
+    const counts = {}
+    for (const uid of Object.keys(votes || {})) for (const e of EMOJIS) {
+      const n = votes[uid][e.id] || 0
+      const k = uid + e.id
+      counts[k] = n
+      if (first && n > 2) continue
+      for (let i = before[k] || 0; i < n; i++) drop(e.char)
+    }
+    seen.current = { song: songId, counts }
+  }, [votes, songId])
+  function drop(char) {
+    const el = box.current
+    if (!el || el.childElementCount > 60) return
+    const d = document.createElement('span')
+    d.textContent = char
+    d.style.left = 2 + Math.random() * 90 + '%'
+    d.style.setProperty('--s', (0.8 + Math.random() * 0.9).toFixed(2))
+    d.style.setProperty('--d', (2.6 + Math.random() * 1.8).toFixed(2) + 's')
+    d.style.setProperty('--r', Math.round(Math.random() * 80 - 40) + 'deg')
+    d.onanimationend = () => d.remove()
+    el.appendChild(d)
+  }
+  return <div class="rain" ref={box} aria-hidden="true" />
+}
+
+// ---------- players ----------
+
+function StagePlayer({ room, clientId, makePlayer, visible }) {
+  const slot = useRef()
+  useEffect(() => {
+    let engine
+    const player = makePlayer(slot.current, {
+      muted: false,
+      onEnded: () => engine.onEnded(),
+      onError: (w) => engine.onError(w),
+      onBlocked: () => engine.onBlocked(),
+    })
+    engine = new Engine(room, player, clientId)
+    const off = room.presence('stage/online')
+    return () => { engine.destroy(); player.destroy(); off() }
+  }, [room, clientId])
+  useAwake(true)
+  return <div class={'player' + (visible ? '' : ' away')}><div class="player-in" ref={slot} /></div>
+}
+
+function SingerPlayer({ room, state, makePlayer, visible }) {
+  const slot = useRef()
+  const live = useRef(state)
+  live.current = state
+  const songId = state.now.songId
+  const [trouble, setTrouble] = useState(null)
+  useEffect(() => {
+    const videoId = live.current.songs[songId].videoId
+    const player = makePlayer(slot.current, { muted: true, onError: setTrouble, onBlocked: () => setTrouble('tap') })
+    const f = new Follower(player, room.now)
+    player.cue(videoId)
+    let loaded = false
+    const t = setInterval(() => {
+      const s = live.current
+      if (!s.now || s.now.songId !== songId || s.now.phase !== 'play' || !s.playback) return
+      const delay = (s.settings && s.settings.delay) || 0
+      if (!loaded) {
+        if (s.playback.state !== 'playing') return
+        loaded = true
+        player.load(videoId, f.target(s.playback, delay) + 1)
+        f.quietUntil = room.now() + 4000
+        return
+      }
+      if (player.state() === 'playing') setTrouble(null)
+      f.tick(s.playback, delay)
+      if (slot.current) slot.current.dataset.drift = f.drift == null ? '' : f.drift.toFixed(3)
+    }, 250)
+    return () => { clearInterval(t); player.destroy() }
+  }, [songId])
+  useAwake(true)
+  return (
+    <>
+      <div class={'player' + (visible ? '' : ' away')}><div class="player-in" ref={slot} /></div>
+      {visible && trouble && <p class="note">{trouble === 'tap' ? 'Toque no vídeo para a letra começar.' : 'O vídeo não abriu neste celular. Acompanhe a letra pelo palco.'}</p>}
+    </>
+  )
+}
+
+// ---------- momentos da música ----------
+
+const send = (room, type, songId) => room.push('cmd', { type, songId, by: room.uid })
+
+function Controls({ room, now, playback }) {
+  const go = (t) => () => send(room, t, now.songId)
+  if (now.phase === 'call') return (
+    <div class="row">
+      <button class="main" onClick={go('go')}>Começar já</button>
+      {!now.hold && <button onClick={go('hold')}>Esperar</button>}
+      <button onClick={go('skip')}>Pular</button>
+    </div>
+  )
+  if (now.phase !== 'play') return null
+  const paused = playback && playback.state === 'paused'
+  return (
+    <div class="row">
+      <button onClick={go(paused ? 'resume' : 'pause')}>{paused ? 'Continuar' : 'Pausar'}</button>
+      <button onClick={go('skip')}>Encerrar música</button>
+    </div>
+  )
+}
+
+function Call({ room, state, mine, controls }) {
+  useTick(100)
+  const n = state.now
+  const p = person(state, n.singer)
+  const left = Math.max(0, n.endsAt - room.now())
+  return (
+    <div class="call" style={{ background: p.color }} role="status">
+      <span class="call-face" aria-hidden="true">{p.avatar}</span>
+      <p class="call-line">{mine ? 'É a sua vez!' : 'Agora é a vez de'}</p>
+      <h1 class="call-name"><Sung text={p.name} part={n.hold ? 1 : 1 - left / CALL_MS} /></h1>
+      <p class="call-song">{state.songs[n.songId].title}</p>
+      <p class="call-count">{n.hold ? 'Esperando o sinal para começar' : left ? `Começa em ${Math.ceil(left / 1000)}` : 'Começando'}</p>
+      {controls && <Controls room={room} now={n} />}
+    </div>
+  )
+}
+
+function Score({ state }) {
+  const n = state.now
+  const p = person(state, n.singer)
+  const s = state.songs[n.songId]
+  const r = s.result || { score: null, counts: {} }
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (r.score == null) return
+    const t0 = performance.now()
+    const t = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / 1600)
+      setShown(Math.round(r.score * (1 - Math.pow(1 - k, 3))))
+      if (k === 1) clearInterval(t)
+    }, 40)
+    return () => clearInterval(t)
+  }, [n.songId, r.score])
+  return (
+    <div class="score" style={{ background: p.color }} role="status">
+      <p class="score-who"><span aria-hidden="true">{p.avatar}</span> {p.name}</p>
+      {r.score == null
+        ? <p class="score-none">Ninguém votou nessa. Fica para a próxima!</p>
+        : <p class="score-n" aria-label={`Nota ${r.score}`}>{shown}</p>}
+      <p class="score-song">{s.title}</p>
+      {r.score != null && <p class="score-votes">{EMOJIS.filter((e) => r.counts && r.counts[e.id]).map((e) => <span key={e.id}>{e.char} {r.counts[e.id]}</span>)}</p>}
+    </div>
+  )
+}
+
+function EmojiPad({ room, state }) {
+  const id = state.now.songId
+  const my = ((state.votes || {})[id] || {})[room.uid]
+  const left = MAX_VOTES - voteTotal(my)
+  const vote = (e) => {
+    if (left <= 0) return
+    const v = {}
+    for (const x of EMOJIS) v[x.id] = ((my && my[x.id]) || 0) + (x.id === e.id ? 1 : 0)
+    buzz(15)
+    room.update({ [`votes/${id}/${room.uid}`]: v })
+  }
+  return (
+    <div class="pad">
+      <div class="pad-row">{EMOJIS.map((e) => (
+        <button key={e.id} class="emoji" disabled={left <= 0} onClick={() => vote(e)} aria-label={e.label}>{e.char}</button>
+      ))}</div>
+      <p class="quiet">{left > 0 ? `Você tem ${left} ${left === 1 ? 'emoji' : 'emojis'} nesta música` : 'Seus emojis acabaram. Na próxima música tem mais.'}</p>
+    </div>
+  )
+}
+
+function Sync({ room, state }) {
+  const d = (state.settings && state.settings.delay) || 0
+  const move = (x) => room.update({ 'settings/delay': Math.max(-1000, Math.min(3000, d + x)) })
+  return (
+    <div class="sync">
+      <p>A letra está fora do tempo da música?</p>
+      <div class="row">
+        <button onClick={() => move(100)}>Está adiantada</button>
+        <button onClick={() => move(-100)}>Está atrasada</button>
+      </div>
+      <p class="quiet">{d === 0 ? 'Sem ajuste. Cada toque corrige 0,1 segundo para a festa toda.' : `Ajuste atual: ${(Math.abs(d) / 1000).toFixed(1).replace('.', ',')} s ${d > 0 ? 'mais tarde' : 'mais cedo'}`}</p>
+    </div>
+  )
+}
+
+// ---------- adicionar e fila ----------
+
+function AddSheet({ room, state, catalog, initial, onClose }) {
+  const [text, setText] = useState(initial || '')
+  const [find, setFind] = useState('')
+  const [info, setInfo] = useState(null)
+  const [title, setTitle] = useState('')
+  const [singer, setSinger] = useState(room.uid)
+  const [fail, setFail] = useState('')
+  const id = parseYouTube(text)
+  useEffect(() => {
+    if (catalog) return
+    setInfo(null); setTitle('')
+    if (!id) return
+    let off = false
+    lookupVideo(id).then((r) => { if (!off) { setInfo(r); setTitle(r.title || '') } })
+    return () => { off = true }
+  }, [id])
+  const others = entries(state.people).filter((p) => p.id !== room.uid)
+  const add = async () => {
+    const song = {
+      videoId: id, title: title.trim().slice(0, 120), by: room.uid, singer,
+      status: singer === room.uid ? 'queued' : 'offered', addedAt: Math.round(room.now()),
+    }
+    if (singer !== room.uid) song.offeredTo = singer
+    try { await room.push('songs', song); onClose() } catch (e) { setFail('A música não entrou na fila. Confira a internet e tente de novo.') }
+  }
+  const paste = () => navigator.clipboard.readText().then(setText, () => setFail('O navegador não deixou colar. Segure o dedo no campo e toque em Colar.'))
+  return (
+    <Sheet title="Adicionar música" onClose={onClose}>
+      {catalog ? (
+        <ul class="pick">{catalog.map((c) => (
+          <li key={c.videoId}><button class={id === c.videoId ? 'on' : ''} onClick={() => { setText('https://youtu.be/' + c.videoId); setTitle(c.title) }}>{c.title}</button></li>
+        ))}</ul>
+      ) : (
+        <>
+          <form class="field" onSubmit={(e) => { e.preventDefault(); window.open(searchUrl(find), '_blank', 'noopener') }}>
+            <label for="find">Procure no YouTube</label>
+            <div class="row"><input id="find" value={find} onInput={(e) => setFind(e.target.value)} placeholder="Nome da música ou artista" /><button>Procurar</button></div>
+            <p class="quiet">No vídeo escolhido, toque em Compartilhar, copie o link e volte aqui.</p>
+          </form>
+          <div class="field">
+            <label for="link">Link do vídeo</label>
+            <div class="row"><input id="link" value={text} onInput={(e) => setText(e.target.value)} placeholder="https://youtu.be/…" inputMode="url" />
+              {navigator.clipboard && navigator.clipboard.readText && <button onClick={paste}>Colar</button>}</div>
+            {text && !id && <p class="warn">Esse link não é de um vídeo do YouTube.</p>}
+          </div>
+        </>
+      )}
+      {id && !catalog && !info && <p class="quiet">Buscando o nome do vídeo…</p>}
+      {info && info.blocked && <p class="warn">O dono deste vídeo não deixa tocar fora do YouTube. Escolha outra versão.</p>}
+      {info && !info.blocked && (
+        <div class="field">
+          <label for="title">Nome que aparece na fila</label>
+          <input id="title" value={title} maxLength={120} onInput={(e) => setTitle(e.target.value)} placeholder="Escreva o nome da música" />
+        </div>
+      )}
+      <fieldset class="field"><legend>Quem canta?</legend>
+        <div class="chips">
+          <button class={singer === room.uid ? 'chip on' : 'chip'} aria-pressed={singer === room.uid} onClick={() => setSinger(room.uid)}><Face p={person(state, room.uid)} />Eu</button>
+          {others.map((p) => <button key={p.id} class={singer === p.id ? 'chip on' : 'chip'} aria-pressed={singer === p.id} onClick={() => setSinger(p.id)}><Face p={p} />{p.name}</button>)}
+        </div>
+        {singer !== room.uid && <p class="quiet">{person(state, singer).name} tem 20 segundos para aceitar. Se não aceitar, a música fica para você.</p>}
+      </fieldset>
+      {fail && <p class="warn">{fail}</p>}
+      <button class="main wide" disabled={!id || !title.trim() || (info && info.blocked)} onClick={add}>{singer === room.uid ? 'Colocar na fila' : `Convidar ${person(state, singer).name}`}</button>
+    </Sheet>
+  )
+}
+
+function Queue({ room, state }) {
+  const host = state.meta.host === room.uid
+  const list = fairQueue(state.songs)
+  const offers = entries(state.songs).filter((s) => s.status === 'offered').sort((a, b) => a.addedAt - b.addedAt)
+  const item = (s) => {
+    const p = person(state, s.singer)
+    const me = s.singer === room.uid
+    let sub = me ? 'Você canta' : `${p.name} canta`
+    if (s.status === 'offered') sub = `Esperando ${p.name} aceitar`
+    else if (s.returned) sub += `. ${person(state, s.offeredTo).name} ${s.returned === 'declined' ? 'recusou' : 'não respondeu'}`
+    return (
+      <li key={s.id} class={s.status === 'offered' ? 'offered' : ''}>
+        <Face p={p} />
+        <div class="grow"><strong>{s.title}</strong><span>{sub}</span></div>
+        {(host || s.by === room.uid || me) && <button class="plain" onClick={() => room.update({ ['songs/' + s.id]: null })} aria-label={`Tirar ${s.title} da fila`}>Tirar</button>}
+      </li>
+    )
+  }
+  return (
+    <section class="queue">
+      <h2>Fila</h2>
+      {list.length + offers.length === 0 && <p class="quiet">A fila está vazia. Coloque a primeira música.</p>}
+      <ol>{list.map(item)}{offers.map(item)}</ol>
+    </section>
+  )
+}
+
+function Offer({ room, state, song }) {
+  useTick(200)
+  const left = Math.max(0, song.addedAt + OFFER_MS - room.now())
+  useEffect(() => { ding(); buzz([80, 60, 80]) }, [song.id])
+  const from = person(state, song.by)
+  return (
+    <div class="veil">
+      <div class="sheet offer" role="alertdialog" aria-label="Convite para cantar">
+        <Face p={from} size="big" />
+        <h2>{from.name} quer ouvir você cantar</h2>
+        <p class="offer-song"><Sung text={song.title} part={1 - left / OFFER_MS} /></p>
+        <div class="row">
+          <button class="main" onClick={() => room.tx('songs/' + song.id, (s) => (s && s.status === 'offered' ? { ...s, status: 'queued' } : undefined))}>Aceitar</button>
+          <button onClick={() => room.tx('songs/' + song.id, returnSong('declined'))}>Recusar</button>
+        </div>
+        <p class="quiet">Responda em {Math.ceil(left / 1000)} s</p>
+      </div>
+    </div>
+  )
+}
+
+// ---------- telas ----------
+
+function Landing({ onJoin, onCreate, onTv, error }) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [tv, setTv] = useState(false)
+  const ok = code.length === 5
+  return (
+    <main class="landing">
+      <h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1>
+      <form onSubmit={(e) => { e.preventDefault(); if (ok) (tv ? onTv : onJoin)(code) }}>
+        <label for="code">{tv ? 'Código da sala que vai tocar nesta tela' : 'Código da sala'}</label>
+        <input id="code" class="code" value={code} onInput={(e) => setCode(cleanCode(e.target.value))} autocomplete="off" autocapitalize="characters" spellcheck={false} placeholder="5 letras" />
+        <button class="main wide" disabled={!ok}>{tv ? 'Conectar tela' : 'Entrar na sala'}</button>
+      </form>
+      {error && <p class="warn" role="alert">{error}</p>}
+      {!tv && <button class="wide" disabled={busy} onClick={() => { setBusy(true); onCreate().finally(() => setBusy(false)) }}>Criar uma sala</button>}
+      <button class="plain" onClick={() => setTv(!tv)}>{tv ? 'Voltar' : 'Usar esta tela como palco (TV ou notebook)'}</button>
+    </main>
+  )
+}
+
+function Profile({ state, saved, onSave }) {
+  const used = entries(state.people).map((p) => p.color)
+  const [p, set] = useState(() => ({
+    name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
+    ...saved,
+    color: saved && used.indexOf(saved.color) < 0 ? saved.color : pickColor(used),
+  }))
+  const name = p.name.trim()
+  return (
+    <main class="profile">
+      <div class="profile-me" style={{ background: p.color }}><span aria-hidden="true">{p.avatar}</span><strong>{name || 'Seu nome'}</strong></div>
+      <form onSubmit={(e) => { e.preventDefault(); if (name) onSave({ ...p, name }) }}>
+        <div class="field"><label for="name">Como a galera te chama?</label>
+          <input id="name" value={p.name} maxLength={16} autocomplete="nickname" onInput={(e) => set({ ...p, name: e.target.value })} /></div>
+        <fieldset class="field"><legend>Sua cor</legend><div class="swatches">{COLORS.map((c, i) => (
+          <button type="button" key={c} class={c === p.color ? 'on' : ''} style={{ background: c }} aria-label={`Cor ${i + 1}`} aria-pressed={c === p.color} onClick={() => set({ ...p, color: c })} />
+        ))}</div></fieldset>
+        <fieldset class="field"><legend>Seu avatar</legend><div class="avatars">{AVATARS.map((a) => (
+          <button type="button" key={a} class={a === p.avatar ? 'on' : ''} aria-pressed={a === p.avatar} onClick={() => set({ ...p, avatar: a })}>{a}</button>
+        ))}</div></fieldset>
+        <button class="main wide" disabled={!name}>Entrar na festa</button>
+      </form>
+    </main>
+  )
+}
+
+const Invite = ({ link, code }) => <div class="invite"><QR text={link} /><div><p>Aponte a câmera ou digite o código</p><strong class="bigcode">{code}</strong></div></div>
+
+function PartySheet({ room, state, link, clientId, demo, onClose }) {
+  const host = state.meta.host === room.uid
+  const [sure, setSure] = useState(false)
+  const here = state.stage && state.stage.client === clientId
+  return (
+    <Sheet title="A festa" onClose={onClose}>
+      <Invite link={link} code={room.code} />
+      {navigator.share && !demo && <button class="wide" onClick={() => navigator.share({ title: 'Karaokê da Galera', text: `Entra na sala ${room.code}`, url: link }).catch(() => {})}>Enviar o link</button>}
+      <h3>Quem está aqui</h3>
+      <div class="chips">{entries(state.people).map((p) => <span key={p.id} class={p.online ? 'chip' : 'chip off'}><Face p={p} />{p.name}{state.meta.host === p.id ? ' (host)' : ''}</span>)}</div>
+      {host && <>
+        <h3>Palco</h3>
+        <p class="quiet">{here ? 'O vídeo e o som saem deste celular.' : state.stage ? 'O vídeo e o som saem de outra tela.' : 'Nenhuma tela escolhida.'}</p>
+        {!here && <button class="wide" onClick={() => claim(room, clientId)}>Tocar neste celular</button>}
+        <p class="quiet">Para usar a TV, abra este mesmo endereço nela, escolha “Usar esta tela como palco” e digite {room.code}.</p>
+        <Sync room={room} state={state} />
+        {sure
+          ? <div class="field"><p>Encerrar mostra o resumo da noite para todo mundo.</p><div class="row"><button class="main" onClick={() => { room.update({ 'meta/endedAt': Math.round(room.now()) }); onClose() }}>Encerrar a festa</button><button onClick={() => setSure(false)}>Continuar cantando</button></div></div>
+          : <button class="wide" onClick={() => setSure(true)}>Encerrar a festa</button>}
+      </>}
+    </Sheet>
+  )
+}
+
+const claim = (room, client, uid = room.uid) => room.update({ stage: { uid, client, online: true }, ['stageRequests/' + uid]: null })
+
+function Summary({ room, state, tv, demo }) {
+  const s = useMemo(() => nightSummary(state), [state])
+  const host = state.meta.host === room.uid
+  const [msg, setMsg] = useState('')
+  const [card, setCard] = useState('')
+  const share = () => (demo
+    ? drawCard(s).then((c) => setCard(c.toDataURL('image/png')))
+    : shareCard(s).then((how) => setMsg(how === 'saved' ? 'Imagem salva. Agora é só mandar no WhatsApp.' : ''))
+  ).catch(() => setMsg('Não deu para criar a imagem neste navegador.'))
+  const Award = ({ label, who, detail, big }) => (
+    <div class={big ? 'award big' : 'award'} style={{ background: who ? who.color : '#FFFFFF' }}>
+      <p>{label}</p><strong>{who && <span aria-hidden="true">{who.avatar} </span>}{who ? who.name : detail}</strong>{who && <p>{detail}</p>}
+    </div>
+  )
+  return (
+    <main class={tv ? 'summary tv-summary' : 'summary'}>
+      <h1>A noite em {s.total} {s.total === 1 ? 'música' : 'músicas'}</h1>
+      {s.total === 0 && <p class="quiet">Ninguém cantou desta vez.</p>}
+      <div class="awards">
+        {s.mvp && <Award big label="MVP do rolê" who={s.mvp.who} detail={`Média ${s.mvp.avg} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`} />}
+        {s.best && <Award label="Maior nota" who={s.best.who} detail={`${s.best.score} em ${s.best.title}`} />}
+        {s.topFan && <Award label="Mais mandou emoji" who={s.topFan.who} detail={`${s.topFan.emojis} emojis`} />}
+        {s.topSong && <Award label={s.topSong.times > 1 ? `Mais cantada, ${s.topSong.times} vezes` : 'Música da noite'} detail={s.topSong.title} />}
+      </div>
+      {!tv && s.total > 0 && <button class="main wide" onClick={share}>Compartilhar o resumo</button>}
+      {msg && <p class="quiet">{msg}</p>}
+      {card && <img class="card-img" src={card} alt="Cartão com o resumo da noite" />}
+      {s.ranking.length > 1 && <ol class="ranking">{s.ranking.map((r) => <li key={r.who.uid}><Face p={r.who} /><span class="grow">{r.who.name}</span><strong>{r.avg == null ? 'sem nota' : r.avg}</strong></li>)}</ol>}
+      {host && !tv && <button class="wide" onClick={() => room.update({ 'meta/endedAt': null })}>Reabrir a festa</button>}
+    </main>
+  )
+}
+
+function useJingle(now, on) {
+  const key = now && now.phase === 'call' ? now.songId : null
+  useEffect(() => { if (key && on) { jingle(); buzz([200, 100, 200, 100, 400]) } }, [key, on])
+}
+
+function Phone({ room, state, app }) {
+  const { clientId, makePlayer, link, catalog, pending } = app
+  const [sheet, setSheet] = useState(pending.current ? 'add' : null)
+  const { now, playback } = state
+  const me = person(state, room.uid)
+  const host = state.meta.host === room.uid
+  const isStage = host && state.stage && state.stage.client === clientId
+  const singing = now && now.singer === room.uid
+  const playing = now && now.phase === 'play'
+  const power = host || singing
+  useJingle(now, isStage || singing)
+  // quem indicou também devolve a música vencida, caso o palco ainda não esteja aberto
+  useEffect(() => {
+    const t = setInterval(() => {
+      for (const s of entries(state.songs)) if (s.status === 'offered' && (s.by === room.uid || s.singer === room.uid) && room.now() > s.addedAt + OFFER_MS) room.tx('songs/' + s.id, returnSong('timeout'))
+    }, 1000)
+    return () => clearInterval(t)
+  }, [state.songs])
+  const offer = entries(state.songs).filter((s) => s.status === 'offered' && s.singer === room.uid && room.now() < s.addedAt + OFFER_MS)[0]
+  const request = host ? entries(Object.keys(state.stageRequests || {}).reduce((o, k) => ({ ...o, [k]: { client: state.stageRequests[k] } }), {}))[0] : null
+  const failed = entries(state.songs).filter((s) => s.status === 'failed' && room.now() - s.endedAt < 15000)[0]
+  const p = now && person(state, now.singer)
+  const song = now && state.songs[now.songId]
+
+  return (
+    <div class={'phone' + (singing && playing ? ' singing' : '')}>
+      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} />
+      <header class="bar">
+        <button class="plain who" onClick={() => setSheet('party')}><Face p={me} /><span>Sala {room.code}</span></button>
+        <button onClick={() => setSheet('party')}>{host ? 'Festa e palco' : 'Convidar'}</button>
+      </header>
+      {isStage && <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />}
+      {singing && !isStage && now.phase !== 'score' && <SingerPlayer key={now.songId} room={room} state={state} makePlayer={makePlayer} visible={!!playing} />}
+      <div class="body">
+        {request && <div class="ask"><p>Uma tela quer ser o palco da sala. O vídeo e o som vão sair dela.</p><div class="row"><button class="main" onClick={() => claim(room, request.client, request.id)}>Liberar tela</button><button onClick={() => room.update({ ['stageRequests/' + request.id]: null })}>Recusar</button></div></div>}
+        {failed && <p class="note">“{failed.title}” {failed.why === 'blocked' ? 'não pode tocar fora do YouTube' : 'não abriu'} e saiu da fila. Tente outra versão.</p>}
+        {!state.stage && (host
+          ? <div class="ask"><h2>De onde sai o som?</h2><p>Conecte a caixa Bluetooth ao aparelho que vai tocar os vídeos.</p><button class="main wide" onClick={() => claim(room, clientId)}>Deste celular</button><button class="wide" onClick={() => setSheet('party')}>De uma TV ou notebook</button></div>
+          : <p class="note">O host ainda vai abrir o palco. Já dá para colocar músicas na fila.</p>)}
+        {state.stage && !state.stage.online && <p class="note">O palco desconectou. {host ? 'Reabra a página na tela do palco ou escolha outra em “Festa e palco”.' : 'O host precisa reabrir.'}</p>}
+        {playing && <section class="now">
+          <p class="now-who"><Face p={p} /><span><strong>{singing ? 'Você está cantando' : `${p.name} está cantando`}</strong><span>{song.title}</span></span></p>
+          {playback && playback.state === 'blocked' && isStage && <p class="note">Toque no vídeo para a música começar.</p>}
+          {!singing && <EmojiPad room={room} state={state} />}
+          {power && <Controls room={room} now={now} playback={playback} />}
+          {singing && !isStage && <Sync room={room} state={state} />}
+        </section>}
+        {now && now.phase === 'score' && <Score state={state} key={now.songId} />}
+        {now && now.phase === 'call' && !singing && !isStage && <section class="now soon" style={{ background: p.color }}><Face p={p} size="big" /><div><strong>{p.name} vai cantar</strong><span>{song.title}</span></div></section>}
+        {now && now.phase === 'call' && !singing && !isStage && host && <Controls room={room} now={now} />}
+        <Queue room={room} state={state} />
+      </div>
+      <div class="foot"><button class="main wide" onClick={() => setSheet('add')}>Adicionar música</button></div>
+      {now && now.phase === 'call' && (singing || isStage) && <div class="cover"><Call room={room} state={state} mine={singing} controls={power} /></div>}
+      {sheet === 'add' && <AddSheet room={room} state={state} catalog={catalog} initial={pending.current} onClose={() => { pending.current = ''; setSheet(null) }} />}
+      {sheet === 'party' && <PartySheet room={room} state={state} link={link} clientId={clientId} demo={!!catalog} onClose={() => setSheet(null)} />}
+      {offer && <Offer key={offer.id} room={room} state={state} song={offer} />}
+    </div>
+  )
+}
+
+function Tv({ room, state, app }) {
+  const { clientId, makePlayer, link } = app
+  const { now } = state
+  const mine = state.stage && state.stage.client === clientId
+  const host = state.meta.host === room.uid
+  useEffect(() => {
+    if (!mine) { if (host) claim(room, clientId); else room.update({ ['stageRequests/' + room.uid]: clientId }) }
+  }, [])
+  useJingle(now, mine)
+  if (!mine) return (
+    <main class="tv tv-wait"><h1>{state.stage && !(state.stageRequests || {})[room.uid] ? 'O palco está em outra tela' : 'Libere esta tela no celular do host'}</h1>
+      <p>Sala {room.code}</p>
+      <button class="main" onClick={() => room.update({ ['stageRequests/' + room.uid]: clientId })}>Pedir de novo</button></main>
+  )
+  const playing = now && now.phase === 'play'
+  const p = now && person(state, now.singer)
+  const next = fairQueue(state.songs).slice(0, 4)
+  const people = entries(state.people).filter((x) => x.online)
+  return (
+    <div class="tv">
+      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} />
+      <div class="tv-left">
+        <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />
+        {!now && <div class="tv-idle"><h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1><p>{people.length ? 'Coloque uma música na fila para começar' : 'Entre na sala pelo celular'}</p><div class="tv-faces">{people.map((x) => <span key={x.id}><Face p={x} size="big" />{x.name}</span>)}</div></div>}
+        {now && now.phase === 'score' && <div class="tv-score"><Score state={state} key={now.songId} /></div>}
+        {playing && <p class="tv-now"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{state.playback && state.playback.state === 'blocked' ? 'Toque no vídeo ou aperte OK para começar' : state.songs[now.songId].title}</span></span></p>}
+      </div>
+      <aside class="tv-side">
+        <Invite link={link} code={room.code} />
+        <h2>Próximas</h2>
+        {next.length ? <ol>{next.map((s) => <li key={s.id}><Face p={person(state, s.singer)} /><div><strong>{person(state, s.singer).name}</strong><span>{s.title}</span></div></li>)}</ol> : <p>Ninguém na fila ainda</p>}
+      </aside>
+      {now && now.phase === 'call' && <div class="cover"><Call room={room} state={state} /></div>}
+    </div>
+  )
+}
+
+function Room({ code, tv, app, onLeave }) {
+  const room = useMemo(() => app.client.room(code), [code])
+  const [state, setState] = useState(null)
+  useEffect(() => room.sub(setState), [room])
+  const joined = !!(state && state.meta && state.people && state.people[room.uid])
+  useEffect(() => { if (joined && !tv) return room.presence(`people/${room.uid}/online`) }, [room, joined])
+  if (!state) return <main class="landing"><p>Abrindo a sala…</p></main>
+  if (!state.meta) return <main class="landing"><h1>A sala {code} não existe</h1><p>Confira as letras com quem criou a festa.</p><button class="main wide" onClick={onLeave}>Digitar outro código</button></main>
+  const view = { ...app, link: app.linkFor(code) }
+  if (state.meta.endedAt) return <Summary room={room} state={state} tv={tv} demo={!!app.catalog} />
+  if (tv) return <Tv room={room} state={state} app={view} />
+  if (!joined) return <Profile state={state} saved={app.saved.get('profile')} onSave={(p) => {
+    const me = { name: p.name, color: p.color, avatar: p.avatar }
+    app.saved.set('profile', me)
+    room.update({ ['people/' + room.uid]: { ...me, joinedAt: Math.round(room.now()), online: true } })
+  }} />
+  return <Phone room={room} state={state} app={view} />
+}
+
+export function App({ app, start }) {
+  const [at, setAt] = useState(start || {})
+  const [error, setError] = useState('')
+  const root = useRef()
+  const go = (x) => { setError(''); setAt(x); if (app.onRoute) app.onRoute(x) }
+  useEffect(() => {
+    const el = root.current
+    const fit = () => {
+      const w = el.clientWidth, ht = el.clientHeight
+      el.style.setProperty('--u', w / 100 + 'px')
+      el.style.setProperty('--h', ht + 'px')
+      el.classList.toggle('land', w > ht && ht < 560)
+    }
+    fit()
+    if (!window.ResizeObserver) { window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit) }
+    const o = new ResizeObserver(fit)
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
+  const create = async () => {
+    try {
+      let code
+      do code = newCode(); while (await app.client.exists(code))
+      await app.client.room(code).update({ meta: { host: app.client.uid, createdAt: Math.round(app.client.now()) } })
+      go({ code })
+    } catch (e) { setError('A sala não foi criada. Confira a internet e tente de novo.') }
+  }
+  return (
+    <div class="app" ref={root}>
+      {at.code
+        ? <Room key={at.code + !!at.tv} code={at.code} tv={at.tv} app={app} onLeave={() => go({})} />
+        : <Landing onJoin={(code) => go({ code })} onTv={(code) => go({ code, tv: true })} onCreate={create} error={error} />}
+    </div>
+  )
+}

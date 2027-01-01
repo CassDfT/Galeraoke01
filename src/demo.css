@@ -1,0 +1,19 @@
+html, body, #root { height: auto; min-height: 100%; }
+body { background: #0A0D45; }
+.demo { display: grid; grid-template-columns: repeat(3, minmax(0, 390px)); grid-gap: 16px; justify-content: center; max-width: 1240px; margin: 0 auto; padding: 16px; font: 500 15px/1.4 var(--texto); color: #fff; }
+.demo-note { grid-column: 1 / -1; margin: 0; }
+.demo nav { display: none; }
+.device { border-radius: 14px; overflow: hidden; }
+.is-tv { grid-column: 1 / -1; aspect-ratio: 16 / 9; max-height: 62vh; justify-self: center; width: min(100%, 110vh); }
+.is-phone { height: 720px; }
+@media (max-width: 860px) {
+  .demo { display: flex; flex-direction: column; grid-gap: 0; padding: 8px 0 0; height: 100vh; height: 100dvh; }
+  .demo-note { padding: 0 14px 8px; font-size: 13px; }
+  .demo nav { display: flex; order: 2; padding: 8px 10px; }
+  .demo nav button { flex: 1; min-height: 44px; margin: 0 4px; padding: 6px; font-size: 15px; }
+  .demo nav button.on { background: #fff; color: #0A0D45; }
+  .device { border-radius: 0; }
+  .is-tv { order: 1; width: 100%; max-height: none; flex: none; }
+  .is-phone { display: none; order: 3; flex: 1; min-height: 0; height: auto; }
+  .is-phone.shown { display: block; }
+}
