@@ -18,7 +18,7 @@ export const COLORS = [
   '#8FD3FF', '#5FE3D0', '#7BEB8A', '#D3F25A', '#F3E3C3',
 ]
 
-export const AVATARS = ['🦜', '🐆', '🐬', '🦥', '🐸', '🦊', '🐙', '🦄', '🍍', '🥥', '🌵', '👽', '🤠', '👻', '🎸', '🪩']
+export const AVATARS = ['🦜', '🐆', '🐬', '🐢', '🐸', '🦊', '🐙', '🦄', '🍍', '🍄', '🌵', '👽', '🤠', '👻', '🎸', '🎺']
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ'
 export function newCode(rand = Math.random) {

@@ -300,3 +300,32 @@ body { background: var(--noite); -webkit-text-size-adjust: 100%; }
   .rain span { top: auto; bottom: 20%; animation: some 2s linear forwards; }
 }
 @keyframes some { to { opacity: 0; } }
+
+/* TV, PC e Fire Stick: telas grandes, botões maiores e tudo visível sem rolar */
+@media (min-width: 900px) {
+  .app .landing { max-width: 620px; }
+  .app .profile { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 6vw; align-items: center; padding: 5vh 8vw; }
+  .app .profile-me { padding: 0; }
+  .app .profile form { max-width: 720px; width: 100%; }
+  .app .profile form > * + * { margin-top: 22px; }
+  .app h1 { font-size: 52px; }
+  .app h2 { font-size: 30px; }
+  .app label, .app legend { font-size: 22px; margin-bottom: 12px; }
+  .app input { font-size: 24px; min-height: 68px; }
+  .app button { font-size: 22px; min-height: 64px; padding: 12px 24px; }
+  .app button.small { min-height: 56px; font-size: 20px; }
+  .app .swatches button { min-height: 64px; }
+  .app .avatars { grid-template-columns: repeat(8, 1fr); grid-gap: 10px; }
+  .app .avatars button { font-size: 40px; min-height: 68px; }
+  .app .logo span { font-size: 84px; }
+  .app .logo span + span { font-size: 72px; }
+  .app .profile-me strong { font-size: 48px; }
+  .app .profile-me .face.huge { width: 170px; height: 170px; font-size: 100px; }
+  .app .face { width: 56px; height: 56px; font-size: 30px; }
+}
+@media (min-width: 900px) and (max-height: 760px) {
+  .app .profile { padding-top: 3vh; padding-bottom: 3vh; }
+  .app .profile-me .face.huge { width: 130px; height: 130px; font-size: 78px; }
+  .app .avatars button { min-height: 58px; }
+  .app .swatches button { min-height: 56px; }
+}

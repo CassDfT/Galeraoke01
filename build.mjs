@@ -2,7 +2,7 @@
 import { build } from 'esbuild'
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 
-const base = { bundle: true, minify: true, jsxFactory: 'h', jsxFragment: 'Fragment', target: ['chrome80', 'safari14'], charset: 'utf8', supported: { destructuring: true } }
+const base = { bundle: true, minify: true, jsxFactory: 'h', jsxFragment: 'Fragment', target: ['chrome72', 'safari12'], charset: 'utf8', supported: { destructuring: true } }
 mkdirSync('dist', { recursive: true })
 await build({ ...base, entryPoints: { app: 'src/main.jsx' }, outdir: 'docs', loader: { '.woff2': 'file' }, assetNames: 'fontes/[name]' })
 cpSync('public', 'docs', { recursive: true })

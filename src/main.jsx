@@ -1,5 +1,6 @@
 import { h, render } from 'preact'
 import './style.css'
+import { initRemote } from './remote.js'
 import { App } from './ui.jsx'
 import { connectFirebase } from './db-firebase.js'
 import { createYouTubePlayer, createFakePlayer } from './player.js'
@@ -49,6 +50,7 @@ async function main() {
     linkFor: (c) => `${home}?sala=${c}`,
     makePlayer: testing ? (el, o) => createFakePlayer(el, { ...o, length: 16 }) : createYouTubePlayer,
   }
+  initRemote()
   render(<App app={app} start={code ? { code, tv } : {}} />, root)
 }
 main()
