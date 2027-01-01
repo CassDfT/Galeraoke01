@@ -329,3 +329,28 @@ body { background: var(--noite); -webkit-text-size-adjust: 100%; }
   .app .avatars button { min-height: 58px; }
   .app .swatches button { min-height: 56px; }
 }
+
+/* TV: tudo cabe na tela sem rolar (Fire Stick e TVs de 720p a 1080p) */
+@media (min-width: 900px) {
+  .app .profile { padding: 4vh 6vw; column-gap: 5vw; }
+  .app .profile form > * + * { margin-top: 14px; }
+  .app .profile-me .face.huge { width: 150px; height: 150px; font-size: 88px; }
+  .app .profile-me strong { font-size: 40px; margin-top: 8px; }
+  .app h2 { font-size: 26px; }
+  .app label, .app legend { font-size: 19px; margin-bottom: 8px; }
+  .app input { font-size: 20px; min-height: 56px; }
+  .app button { font-size: 19px; min-height: 54px; padding: 10px 18px; }
+  .app .swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-gap: 8px; }
+  .app .swatches button { min-height: 50px; }
+  .app .avatars { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-gap: 6px; }
+  .app .avatars button { font-size: 30px; min-height: 54px; min-width: 0; padding: 0; }
+  .app .avatars button.on { background: rgba(139, 61, 255, .4); }
+  .app .face { width: 44px; height: 44px; font-size: 24px; }
+}
+@media (min-width: 900px) and (max-height: 800px) {
+  .app .profile { padding-top: 2.5vh; padding-bottom: 2.5vh; }
+  .app .profile-me .face.huge { width: 120px; height: 120px; font-size: 72px; }
+  .app .avatars button { min-height: 48px; font-size: 26px; }
+  .app .swatches button { min-height: 44px; }
+  .app .profile form > * + * { margin-top: 10px; }
+}
