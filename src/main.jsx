@@ -25,7 +25,9 @@ async function main() {
   const saved = box(localStorage), tab = box(sessionStorage)
   // vídeo compartilhado do app do YouTube para o ícone instalado
   const shared = [q.get('url'), q.get('text'), q.get('title')].filter((x) => parseYouTube(x))[0] || ''
-  const tv = q.has('tv')
+  // Fire TV: o aparelho só mostra o palco, então abre direto como tela
+  const fireTv = /AFT[A-Z]{1,4}|Silk\//i.test(navigator.userAgent)
+  const tv = q.has('tv') || fireTv
   const code = cleanCode(q.get('sala')) || (shared && saved.get('last')) || ''
   let client
   try { client = await connectFirebase(config, testing) } catch (e) {
@@ -45,7 +47,7 @@ async function main() {
   }
   onRoute({ code, tv })
   const app = {
-    client, clientId, saved, onRoute,
+    client, clientId, saved, onRoute, fireTv,
     search: testing || youtubeKey ? makeSearch(testing ? 'teste' : youtubeKey, saved) : null, pending: { current: shared },
     linkFor: (c) => `${home}?sala=${c}`,
     makePlayer: testing ? (el, o) => createFakePlayer(el, { ...o, length: 16 }) : createYouTubePlayer,

@@ -519,10 +519,10 @@ function Offer({ room, state, song }) {
 
 // ---------- telas ----------
 
-function Landing({ onJoin, onCreate, onTv, error }) {
+function Landing({ onJoin, onCreate, onTv, error, startTv }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tv, setTv] = useState(false)
+  const [tv, setTv] = useState(!!startTv)
   const ok = code.length === 5
   return (
     <main class="landing">
@@ -534,8 +534,8 @@ function Landing({ onJoin, onCreate, onTv, error }) {
         <button class="main wide" disabled={!ok}>{tv ? 'Conectar tela' : 'Entrar na sala'}</button>
       </form>
       {error && <p class="warn" role="alert">{error}</p>}
-      {!tv && <button class="wide" disabled={busy} onClick={() => { setBusy(true); onCreate().finally(() => setBusy(false)) }}>Criar uma sala</button>}
-      <button class="plain" onClick={() => setTv(!tv)}>{tv ? 'Voltar' : 'Usar esta tela como palco (TV ou notebook)'}</button>
+      {!tv && !startTv && <button class="wide" disabled={busy} onClick={() => { setBusy(true); onCreate().finally(() => setBusy(false)) }}>Criar uma sala</button>}
+      {!startTv && <button class="plain" onClick={() => setTv(!tv)}>{tv ? 'Voltar' : 'Usar esta tela como palco (TV ou notebook)'}</button>}
     </main>
   )
 }
@@ -814,7 +814,7 @@ export function App({ app, start }) {
     <div class="app" ref={root}>
       {at.code
         ? <Room key={at.code + !!at.tv} code={at.code} tv={at.tv} app={app} onLeave={() => go({})} />
-        : <Landing onJoin={(code) => go({ code })} onTv={(code) => go({ code, tv: true })} onCreate={create} error={error} />}
+        : <Landing onJoin={(code) => go({ code })} onTv={(code) => go({ code, tv: true })} onCreate={create} error={error} startTv={app.fireTv} />}
     </div>
   )
 }
