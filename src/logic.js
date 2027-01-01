@@ -6,10 +6,10 @@ export const OFFER_MS = 20000
 export const MAX_VOTES = 10
 
 export const EMOJIS = [
-  { id: 'fogo', char: '🔥', value: 10, label: 'Arrasou' },
+  { id: 'fogo', char: '🔥', value: 10, label: 'Fogo' },
   { id: 'amor', char: '😍', value: 9, label: 'Amei' },
   { id: 'palma', char: '👏', value: 8, label: 'Palmas' },
-  { id: 'riso', char: '😂', value: 7, label: 'Chorei de rir' },
+  { id: 'riso', char: '😂', value: 7, label: 'Zoeira' },
   { id: 'tomate', char: '🍅', value: 2, label: 'Tomate' },
 ]
 
@@ -132,3 +132,7 @@ export function nightSummary(state) {
     best: best ? { title: best.title, score: best.result.score, who: who(best.singer) } : null,
   }
 }
+
+/** Nota interna de 0 a 100, mostrada de 0 a 10: 94 vira "9,4". */
+export const showScore = (n) => (n == null ? 'sem nota' : n >= 100 ? '10' : (n / 10).toFixed(1).replace('.', ','))
+export const cheer = (n) => (n >= 90 ? 'Showzaço!' : n >= 75 ? 'Mandou bem!' : n >= 50 ? 'Valeu a coragem!' : 'Faltou ensaio!')

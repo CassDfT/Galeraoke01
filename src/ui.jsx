@@ -1,7 +1,7 @@
 import { h, Fragment } from 'preact'
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
-import { EMOJIS, COLORS, AVATARS, MAX_VOTES, OFFER_MS, CALL_MS, newCode, cleanCode, parseYouTube, entries, fairQueue, voteTotal, nightSummary } from './logic.js'
+import { EMOJIS, COLORS, AVATARS, MAX_VOTES, OFFER_MS, CALL_MS, newCode, cleanCode, parseYouTube, entries, fairQueue, voteTotal, nightSummary, scoreSong, showScore, cheer } from './logic.js'
 import { Engine, returnSong } from './engine.js'
 import { Follower } from './sync.js'
 import { jingle, ding, buzz } from './sound.js'
@@ -64,8 +64,52 @@ function Sheet({ title, onClose, children }) {
 /** Nome que se preenche como letra de videokê enquanto o tempo passa. */
 const Sung = ({ text, part }) => <span class="sung" style={{ '--f': Math.round(part * 100) + '%' }}>{text}</span>
 
+const ICONS = {
+  fila: 'M4 6h2M4 12h2M4 18h2M9 6h11M9 12h11M9 18h11',
+  mais: 'M12 5v14M5 12h14',
+  palco: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
+  voto: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 14c1 2 2.300 3 4 3s3-1 4-3M9 9.500v.1M15 9.500v.1',
+}
+const Icon = ({ name }) => <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>
+
+let rings = 0
+/** Anel que vai da cor de quem canta até o violeta. part: 0 a 1. */
+function Ring({ part, color, children }) {
+  const id = useMemo(() => 'anel' + ++rings, [])
+  const len = 2 * Math.PI * 88
+  return (
+    <div class="ring">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0.2" stop-color={color} /><stop offset="1" stop-color="#8B3DFF" /></linearGradient></defs>
+        <circle cx="100" cy="100" r="88" class="ring-bg" />
+        <circle cx="100" cy="100" r="88" class="ring-fg" stroke={`url(#${id})`} stroke-dasharray={len} stroke-dashoffset={len * (1 - Math.max(0, Math.min(1, part)))} transform="rotate(-90 100 100)" />
+      </svg>
+      <div class="ring-in">{children}</div>
+    </div>
+  )
+}
+
+const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+function Progress({ room, playback }) {
+  useTick(500)
+  if (!playback || !playback.dur) return <div class="progress"><div class="track" /></div>
+  const t = Math.min(playback.dur, playback.t + (playback.state === 'playing' ? (room.now() - playback.at) / 1000 : 0))
+  return <div class="progress"><div class="track"><i style={{ width: (t / playback.dur) * 100 + '%' }} /></div><span>{clock(t)} / {clock(playback.dur)}</span></div>
+}
+
+/** Luz do palco na cor de quem está cantando. */
+const Glow = ({ color }) => <div class="glow" aria-hidden="true" style={{ background: `radial-gradient(closest-side, ${color}, transparent)` }} />
+
+function Confetti({ color }) {
+  const bits = useMemo(() => Array.from({ length: 36 }, (_, i) => ({
+    left: Math.random() * 100 + '%', background: [color, '#8B3DFF', '#4CC2F1', '#FFFFFF'][i % 4],
+    animationDelay: (Math.random() * 1.2).toFixed(2) + 's', animationDuration: (2.4 + Math.random() * 2).toFixed(2) + 's', '--r': Math.round(Math.random() * 720 - 360) + 'deg',
+  })), [])
+  return <div class="confetti" aria-hidden="true">{bits.map((b, i) => <i key={i} style={b} />)}</div>
+}
+
 /** Chuva de emojis: fica atrás de tudo, inclusive do vídeo, que nunca é coberto. */
-function Rain({ votes, songId }) {
+function Rain({ votes, songId, people }) {
   const box = useRef()
   const seen = useRef({ song: null, counts: {} })
   useEffect(() => {
@@ -77,19 +121,27 @@ function Rain({ votes, songId }) {
       const k = uid + e.id
       counts[k] = n
       if (first && n > 2) continue
-      for (let i = before[k] || 0; i < n; i++) drop(e.char)
+      for (let i = before[k] || 0; i < n; i++) drop(e.char, (people || {})[uid])
     }
     seen.current = { song: songId, counts }
   }, [votes, songId])
-  function drop(char) {
+  function drop(char, from) {
     const el = box.current
     if (!el || el.childElementCount > 60) return
     const d = document.createElement('span')
-    d.textContent = char
-    d.style.left = 2 + Math.random() * 90 + '%'
+    const face = document.createElement('b')
+    face.textContent = char
+    d.appendChild(face)
+    if (from) {
+      const tag = document.createElement('i')
+      tag.textContent = from.name
+      tag.style.background = from.color
+      d.appendChild(tag)
+    }
+    d.style.left = 2 + Math.random() * 80 + '%'
     d.style.setProperty('--s', (0.8 + Math.random() * 0.9).toFixed(2))
     d.style.setProperty('--d', (2.6 + Math.random() * 1.8).toFixed(2) + 's')
-    d.style.setProperty('--r', Math.round(Math.random() * 80 - 40) + 'deg')
+    d.style.setProperty('--r', Math.round(Math.random() * 24 - 12) + 'deg')
     d.onanimationend = () => d.remove()
     el.appendChild(d)
   }
@@ -181,20 +233,26 @@ function Call({ room, state, mine, controls }) {
   useTick(100)
   const n = state.now
   const p = person(state, n.singer)
+  const song = state.songs[n.songId]
   const left = Math.max(0, n.endsAt - room.now())
+  const by = song.by === n.singer ? 'Escolheu a própria música' : `Indicação de ${person(state, song.by).name}`
   return (
-    <div class="call" style={{ background: p.color }} role="status">
-      <span class="call-face" aria-hidden="true">{p.avatar}</span>
-      <p class="call-line">{mine ? 'É a sua vez!' : 'Agora é a vez de'}</p>
-      <h1 class="call-name"><Sung text={p.name} part={n.hold ? 1 : 1 - left / CALL_MS} /></h1>
-      <p class="call-song">{state.songs[n.songId].title}</p>
-      <p class="call-count">{n.hold ? 'Esperando o sinal para começar' : left ? `Começa em ${Math.ceil(left / 1000)}` : 'Começando'}</p>
-      {controls && <Controls room={room} now={n} />}
+    <div class="call" role="status">
+      <Glow color={p.color} />
+      <Ring part={n.hold ? 1 : 1 - left / CALL_MS} color={p.color}>
+        {n.hold ? <span class="ring-face">{p.avatar}</span> : <><strong>{Math.ceil(left / 1000)}</strong><span>segundos</span></>}
+      </Ring>
+      <div class="call-info">
+        <p class="call-line">{mine ? 'É a sua vez!' : 'Agora é a vez de'}</p>
+        <h1 class="call-name" style={{ '--cheia': p.color }}><Sung text={p.name} part={n.hold ? 1 : 1 - left / CALL_MS} /></h1>
+        <div class="edge"><div class="edge-in"><strong>{song.title}</strong><span>{by}</span><span>{n.hold ? 'Esperando o sinal para começar' : mine ? 'Prepare o gogó e pegue o microfone!' : 'Chama no aplauso!'}</span></div></div>
+        {controls && <Controls room={room} now={n} />}
+      </div>
     </div>
   )
 }
 
-function Score({ state }) {
+function Score({ room, state, power, onBoard }) {
   const n = state.now
   const p = person(state, n.singer)
   const s = state.songs[n.songId]
@@ -210,22 +268,46 @@ function Score({ state }) {
     }, 40)
     return () => clearInterval(t)
   }, [n.songId, r.score])
+  const place = 1 + entries(state.songs).filter((x) => x.status === 'done' && x.result && x.result.score > r.score).length
   return (
-    <div class="score" style={{ background: p.color }} role="status">
-      <p class="score-who"><span aria-hidden="true">{p.avatar}</span> {p.name}</p>
+    <div class="score" role="status">
+      {r.score >= 75 && <Confetti color={p.color} />}
+      <h2>Fim da música!</h2>
+      <p class="score-who"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{s.title}</span></span></p>
       {r.score == null
         ? <p class="score-none">Ninguém votou nessa. Fica para a próxima!</p>
-        : <p class="score-n" aria-label={`Nota ${r.score}`}>{shown}</p>}
-      <p class="score-song">{s.title}</p>
-      {r.score != null && <p class="score-votes">{EMOJIS.filter((e) => r.counts && r.counts[e.id]).map((e) => <span key={e.id}>{e.char} {r.counts[e.id]}</span>)}</p>}
+        : <>
+          <Ring part={shown / 100} color={p.color}><strong class="score-n" aria-label={`Nota ${showScore(r.score)}`}>{showScore(shown)}</strong><span>{cheer(r.score)}</span></Ring>
+          <p class="score-votes">{EMOJIS.filter((e) => r.counts && r.counts[e.id]).map((e) => <span key={e.id}>{e.char} {r.counts[e.id]}</span>)}</p>
+          <p class="quiet">{place === 1 ? 'Melhor nota da noite até agora' : `${place}ª melhor nota da noite`}</p>
+        </>}
+      {onBoard && <div class="stack">
+        {power && <button class="main wide" onClick={() => send(room, 'skip', n.songId)}>Próxima música</button>}
+        <button class="wide" onClick={onBoard}>Ver placar geral</button>
+      </div>}
+    </div>
+  )
+}
+
+const STAR = 'M12 2.500l2.900 6.100 6.600.9-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.9z'
+function Stars({ score }) {
+  return (
+    <div class="stars" role="img" aria-label={score == null ? 'Ainda sem nota' : `Nota até agora: ${showScore(score)}`}>
+      {[0, 1, 2, 3, 4].map((i) => {
+        const f = Math.max(0, Math.min(1, (score || 0) / 20 - i))
+        return <svg key={i} viewBox="0 0 24 24"><path d={STAR} class="star-off" /><path d={STAR} class="star-on" style={{ clipPath: `inset(0 ${100 - f * 100}% 0 0)` }} /></svg>
+      })}
     </div>
   )
 }
 
 function EmojiPad({ room, state }) {
   const id = state.now.songId
-  const my = ((state.votes || {})[id] || {})[room.uid]
+  const votes = (state.votes || {})[id] || {}
+  const my = votes[room.uid]
   const left = MAX_VOTES - voteTotal(my)
+  const audience = entries(state.people).filter((p) => p.online && p.id !== state.now.singer).length
+  const live = scoreSong(votes, audience)
   const vote = (e) => {
     if (left <= 0) return
     const v = {}
@@ -235,26 +317,32 @@ function EmojiPad({ room, state }) {
   }
   return (
     <div class="pad">
-      <div class="pad-row">{EMOJIS.map((e) => (
-        <button key={e.id} class="emoji" disabled={left <= 0} onClick={() => vote(e)} aria-label={e.label}>{e.char}</button>
-      ))}</div>
-      <p class="quiet">{left > 0 ? `Você tem ${left} ${left === 1 ? 'emoji' : 'emojis'} nesta música` : 'Seus emojis acabaram. Na próxima música tem mais.'}</p>
+      <h2>Mande reações para o palco</h2>
+      <div class="pad-grid">
+        {EMOJIS.map((e) => (
+          <button key={e.id} class={my && my[e.id] ? 'emoji on' : 'emoji'} disabled={left <= 0} onClick={() => vote(e)} aria-label={e.label}>
+            <b>{e.char}</b><span>{e.label}</span>{live.counts[e.id] ? <i>x{live.counts[e.id]}</i> : null}
+          </button>
+        ))}
+        <div class="left"><b>{left}</b><span>{left > 0 ? (left === 1 ? 'emoji restante' : 'emojis restantes') : 'Seus emojis acabaram'}</span></div>
+      </div>
+      <div class="live"><span>Nota até agora</span><Stars score={live.score} /></div>
     </div>
   )
 }
 
-function Sync({ room, state }) {
+function Sync({ room, state, open }) {
   const d = (state.settings && state.settings.delay) || 0
   const move = (x) => room.update({ 'settings/delay': Math.max(-1000, Math.min(3000, d + x)) })
   return (
-    <div class="sync">
-      <p>A letra está fora do tempo da música?</p>
+    <details class="sync" open={open}>
+      <summary>Ajustar o tempo da letra</summary>
       <div class="row">
         <button onClick={() => move(100)}>Está adiantada</button>
         <button onClick={() => move(-100)}>Está atrasada</button>
       </div>
       <p class="quiet">{d === 0 ? 'Sem ajuste. Cada toque corrige 0,1 segundo para a festa toda.' : `Ajuste atual: ${(Math.abs(d) / 1000).toFixed(1).replace('.', ',')} s ${d > 0 ? 'mais tarde' : 'mais cedo'}`}</p>
-    </div>
+    </details>
   )
 }
 
@@ -332,7 +420,7 @@ function Queue({ room, state }) {
   const host = state.meta.host === room.uid
   const list = fairQueue(state.songs)
   const offers = entries(state.songs).filter((s) => s.status === 'offered').sort((a, b) => a.addedAt - b.addedAt)
-  const item = (s) => {
+  const item = (s, i) => {
     const p = person(state, s.singer)
     const me = s.singer === room.uid
     let sub = me ? 'Você canta' : `${p.name} canta`
@@ -340,7 +428,7 @@ function Queue({ room, state }) {
     else if (s.returned) sub += `. ${person(state, s.offeredTo).name} ${s.returned === 'declined' ? 'recusou' : 'não respondeu'}`
     return (
       <li key={s.id} class={s.status === 'offered' ? 'offered' : ''}>
-        <Face p={p} />
+        <em>{s.status === 'offered' ? '?' : i + 1}</em><Face p={p} />
         <div class="grow"><strong>{s.title}</strong><span>{sub}</span></div>
         {(host || s.by === room.uid || me) && <button class="plain" onClick={() => room.update({ ['songs/' + s.id]: null })} aria-label={`Tirar ${s.title} da fila`}>Tirar</button>}
       </li>
@@ -363,7 +451,7 @@ function Offer({ room, state, song }) {
   return (
     <div class="veil">
       <div class="sheet offer" role="alertdialog" aria-label="Convite para cantar">
-        <Face p={from} size="big" />
+        <Glow color={from.color} /><Face p={from} size="big" />
         <h2>{from.name} quer ouvir você cantar</h2>
         <p class="offer-song"><Sung text={song.title} part={1 - left / OFFER_MS} /></p>
         <div class="row">
@@ -385,6 +473,7 @@ function Landing({ onJoin, onCreate, onTv, error }) {
   const ok = code.length === 5
   return (
     <main class="landing">
+      <Glow color="#8B3DFF" />
       <h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) (tv ? onTv : onJoin)(code) }}>
         <label for="code">{tv ? 'Código da sala que vai tocar nesta tela' : 'Código da sala'}</label>
@@ -408,7 +497,7 @@ function Profile({ state, saved, onSave }) {
   const name = p.name.trim()
   return (
     <main class="profile">
-      <div class="profile-me" style={{ background: p.color }}><span aria-hidden="true">{p.avatar}</span><strong>{name || 'Seu nome'}</strong></div>
+      <div class="profile-me"><Glow color={p.color} /><Face p={p} size="huge" /><strong>{name || 'Seu nome'}</strong></div>
       <form onSubmit={(e) => { e.preventDefault(); if (name) onSave({ ...p, name }) }}>
         <div class="field"><label for="name">Como a galera te chama?</label>
           <input id="name" value={p.name} maxLength={16} autocomplete="nickname" onInput={(e) => set({ ...p, name: e.target.value })} /></div>
@@ -441,7 +530,7 @@ function PartySheet({ room, state, link, clientId, demo, onClose }) {
         <p class="quiet">{here ? 'O vídeo e o som saem deste celular.' : state.stage ? 'O vídeo e o som saem de outra tela.' : 'Nenhuma tela escolhida.'}</p>
         {!here && <button class="wide" onClick={() => claim(room, clientId)}>Tocar neste celular</button>}
         <p class="quiet">Para usar a TV, abra este mesmo endereço nela, escolha “Usar esta tela como palco” e digite {room.code}.</p>
-        <Sync room={room} state={state} />
+        <Sync room={room} state={state} open />
         {sure
           ? <div class="field"><p>Encerrar mostra o resumo da noite para todo mundo.</p><div class="row"><button class="main" onClick={() => { room.update({ 'meta/endedAt': Math.round(room.now()) }); onClose() }}>Encerrar a festa</button><button onClick={() => setSure(false)}>Continuar cantando</button></div></div>
           : <button class="wide" onClick={() => setSure(true)}>Encerrar a festa</button>}
@@ -451,6 +540,13 @@ function PartySheet({ room, state, link, clientId, demo, onClose }) {
 }
 
 const claim = (room, client, uid = room.uid) => room.update({ stage: { uid, client, online: true }, ['stageRequests/' + uid]: null })
+
+const Ranking = ({ list }) => <ol class="ranking">{list.map((r, i) => <li key={r.who.uid}><em>{i + 1}</em><Face p={r.who} /><span class="grow">{r.who.name}</span><strong>{showScore(r.avg)}</strong></li>)}</ol>
+
+function Board({ state, onClose }) {
+  const list = nightSummary(state).ranking
+  return <Sheet title="Placar geral" onClose={onClose}>{list.length ? <><p class="quiet">Média das notas de cada um</p><Ranking list={list} /></> : <p class="quiet">Ninguém cantou ainda.</p>}</Sheet>
+}
 
 function Summary({ room, state, tv, demo }) {
   const s = useMemo(() => nightSummary(state), [state])
@@ -462,7 +558,7 @@ function Summary({ room, state, tv, demo }) {
     : shareCard(s).then((how) => setMsg(how === 'saved' ? 'Imagem salva. Agora é só mandar no WhatsApp.' : ''))
   ).catch(() => setMsg('Não deu para criar a imagem neste navegador.'))
   const Award = ({ label, who, detail, big }) => (
-    <div class={big ? 'award big' : 'award'} style={{ background: who ? who.color : '#FFFFFF' }}>
+    <div class={big ? 'award big' : 'award'} style={{ '--cor': who ? who.color : '#FFFFFF' }}>
       <p>{label}</p><strong>{who && <span aria-hidden="true">{who.avatar} </span>}{who ? who.name : detail}</strong>{who && <p>{detail}</p>}
     </div>
   )
@@ -471,15 +567,15 @@ function Summary({ room, state, tv, demo }) {
       <h1>A noite em {s.total} {s.total === 1 ? 'música' : 'músicas'}</h1>
       {s.total === 0 && <p class="quiet">Ninguém cantou desta vez.</p>}
       <div class="awards">
-        {s.mvp && <Award big label="MVP do rolê" who={s.mvp.who} detail={`Média ${s.mvp.avg} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`} />}
-        {s.best && <Award label="Maior nota" who={s.best.who} detail={`${s.best.score} em ${s.best.title}`} />}
-        {s.topFan && <Award label="Mais mandou emoji" who={s.topFan.who} detail={`${s.topFan.emojis} emojis`} />}
+        {s.mvp && <Award big label="MVP do rolê" who={s.mvp.who} detail={`Média ${showScore(s.mvp.avg)} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`} />}
+        {s.best && <Award label="Maior nota" who={s.best.who} detail={`${showScore(s.best.score)} em ${s.best.title}`} />}
+        {s.topFan && <Award label="Mais mandou emoji" who={s.topFan.who} detail={`${s.topFan.emojis} ${s.topFan.emojis === 1 ? 'emoji' : 'emojis'}`} />}
         {s.topSong && <Award label={s.topSong.times > 1 ? `Mais cantada, ${s.topSong.times} vezes` : 'Música da noite'} detail={s.topSong.title} />}
       </div>
       {!tv && s.total > 0 && <button class="main wide" onClick={share}>Compartilhar o resumo</button>}
       {msg && <p class="quiet">{msg}</p>}
       {card && <img class="card-img" src={card} alt="Cartão com o resumo da noite" />}
-      {s.ranking.length > 1 && <ol class="ranking">{s.ranking.map((r) => <li key={r.who.uid}><Face p={r.who} /><span class="grow">{r.who.name}</span><strong>{r.avg == null ? 'sem nota' : r.avg}</strong></li>)}</ol>}
+      {s.ranking.length > 1 && <Ranking list={s.ranking} />}
       {host && !tv && <button class="wide" onClick={() => room.update({ 'meta/endedAt': null })}>Reabrir a festa</button>}
     </main>
   )
@@ -513,39 +609,65 @@ function Phone({ room, state, app }) {
   const failed = entries(state.songs).filter((s) => s.status === 'failed' && room.now() - s.endedAt < 15000)[0]
   const p = now && person(state, now.singer)
   const song = now && state.songs[now.songId]
+  const next = fairQueue(state.songs)[0]
+  const [tab, setTab] = useState('fila')
+  const phase = now ? now.phase : ''
+  useEffect(() => setTab(phase === 'play' || phase === 'score' ? 'palco' : 'fila'), [phase, now && now.songId])
+
+  const notices = <>
+    {request && <div class="ask"><p>Uma tela quer ser o palco da sala. O vídeo e o som vão sair dela.</p><div class="row"><button class="main" onClick={() => claim(room, request.client, request.id)}>Liberar tela</button><button onClick={() => room.update({ ['stageRequests/' + request.id]: null })}>Recusar</button></div></div>}
+    {failed && <p class="note">“{failed.title}” {failed.why === 'blocked' ? 'não pode tocar fora do YouTube' : 'não abriu'} e saiu da fila. Tente outra versão.</p>}
+    {!state.stage && (host
+      ? <div class="ask"><h2>De onde sai o som?</h2><p>Conecte a caixa Bluetooth ao aparelho que vai tocar os vídeos.</p><button class="main wide" onClick={() => claim(room, clientId)}>Deste celular</button><button class="wide" onClick={() => setSheet('party')}>De uma TV ou notebook</button></div>
+      : <p class="note">O host ainda vai abrir o palco. Já dá para colocar músicas na fila.</p>)}
+    {state.stage && !state.stage.online && <p class="note">O palco desconectou. {host ? 'Reabra a página na tela do palco ou escolha outra em “Festa e palco”.' : 'O host precisa reabrir.'}</p>}
+  </>
+  const covered = now && now.phase === 'call' && (singing || isStage)
+  const card = now && now.phase !== 'score' && !covered && (
+    <section class="now" style={{ '--cor': p.color }}>
+      <p class="now-who"><Face p={p} size="big" /><span><small>{playing ? 'Cantando agora' : 'Vai cantar'}</small><strong>{singing ? 'Você' : p.name}</strong><span>{song.title}</span></span></p>
+      {playing && <Progress room={room} playback={playback} />}
+      {power && (tab === 'palco' || !playing) && <Controls room={room} now={now} playback={playback} />}
+    </section>
+  )
+  const nav = (id, icon, label, on, click) => <button key={id} class={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={click}><Icon name={icon} />{label}</button>
 
   return (
     <div class={'phone' + (singing && playing ? ' singing' : '')}>
-      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} />
+      {p && <Glow color={p.color} />}
+      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} people={state.people} />
       <header class="bar">
         <button class="plain who" onClick={() => setSheet('party')}><Face p={me} /><span>Sala {room.code}</span></button>
-        <button onClick={() => setSheet('party')}>{host ? 'Festa e palco' : 'Convidar'}</button>
+        <button class="small" onClick={() => setSheet('party')}>{host ? 'Festa e palco' : 'Convidar'}</button>
       </header>
       {isStage && <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />}
       {singing && !isStage && now.phase !== 'score' && <SingerPlayer key={now.songId} room={room} state={state} makePlayer={makePlayer} visible={!!playing} />}
-      <div class="body">
-        {request && <div class="ask"><p>Uma tela quer ser o palco da sala. O vídeo e o som vão sair dela.</p><div class="row"><button class="main" onClick={() => claim(room, request.client, request.id)}>Liberar tela</button><button onClick={() => room.update({ ['stageRequests/' + request.id]: null })}>Recusar</button></div></div>}
-        {failed && <p class="note">“{failed.title}” {failed.why === 'blocked' ? 'não pode tocar fora do YouTube' : 'não abriu'} e saiu da fila. Tente outra versão.</p>}
-        {!state.stage && (host
-          ? <div class="ask"><h2>De onde sai o som?</h2><p>Conecte a caixa Bluetooth ao aparelho que vai tocar os vídeos.</p><button class="main wide" onClick={() => claim(room, clientId)}>Deste celular</button><button class="wide" onClick={() => setSheet('party')}>De uma TV ou notebook</button></div>
-          : <p class="note">O host ainda vai abrir o palco. Já dá para colocar músicas na fila.</p>)}
-        {state.stage && !state.stage.online && <p class="note">O palco desconectou. {host ? 'Reabra a página na tela do palco ou escolha outra em “Festa e palco”.' : 'O host precisa reabrir.'}</p>}
-        {playing && <section class="now">
-          <p class="now-who"><Face p={p} /><span><strong>{singing ? 'Você está cantando' : `${p.name} está cantando`}</strong><span>{song.title}</span></span></p>
-          {playback && playback.state === 'blocked' && isStage && <p class="note">Toque no vídeo para a música começar.</p>}
-          {!singing && <EmojiPad room={room} state={state} />}
-          {power && <Controls room={room} now={now} playback={playback} />}
-          {singing && !isStage && <Sync room={room} state={state} />}
-        </section>}
-        {now && now.phase === 'score' && <Score state={state} key={now.songId} />}
-        {now && now.phase === 'call' && !singing && !isStage && <section class="now soon" style={{ background: p.color }}><Face p={p} size="big" /><div><strong>{p.name} vai cantar</strong><span>{song.title}</span></div></section>}
-        {now && now.phase === 'call' && !singing && !isStage && host && <Controls room={room} now={now} />}
-        <Queue room={room} state={state} />
-      </div>
-      <div class="foot"><button class="main wide" onClick={() => setSheet('add')}>Adicionar música</button></div>
-      {now && now.phase === 'call' && (singing || isStage) && <div class="cover"><Call room={room} state={state} mine={singing} controls={power} /></div>}
+      {tab === 'fila'
+        ? <div class="body" key="fila">
+          {notices}
+          {card}
+          <button class="main wide" onClick={() => setSheet('add')}>Adicionar música</button>
+          <Queue room={room} state={state} />
+        </div>
+        : <div class="body" key="palco">
+          {notices}
+          {!now && <p class="note">O palco está livre. Coloque uma música na fila para começar.</p>}
+          {card}
+          {playing && playback && playback.state === 'blocked' && isStage && <p class="note">Toque no vídeo para a música começar.</p>}
+          {playing && !singing && <EmojiPad room={room} state={state} />}
+          {playing && singing && !isStage && <Sync room={room} state={state} />}
+          {now && now.phase === 'score' && <Score room={room} state={state} power={power} onBoard={() => setSheet('board')} key={now.songId} />}
+          {playing && singing && next && <p class="upnext">A seguir: <strong>{person(state, next.singer).name}</strong>, {next.title}</p>}
+        </div>}
+      <nav class="nav" aria-label="Seções">
+        {nav('fila', 'fila', 'Fila', tab === 'fila', () => setTab('fila'))}
+        {nav('add', 'mais', 'Adicionar', false, () => setSheet('add'))}
+        {nav('palco', singing ? 'palco' : 'voto', singing ? 'Cantar' : 'Votar', tab === 'palco', () => setTab('palco'))}
+      </nav>
+      {covered && <div class="cover"><Call room={room} state={state} mine={singing} controls={power} /></div>}
       {sheet === 'add' && <AddSheet room={room} state={state} catalog={catalog} initial={pending.current} onClose={() => { pending.current = ''; setSheet(null) }} />}
       {sheet === 'party' && <PartySheet room={room} state={state} link={link} clientId={clientId} demo={!!catalog} onClose={() => setSheet(null)} />}
+      {sheet === 'board' && <Board state={state} onClose={() => setSheet(null)} />}
       {offer && <Offer key={offer.id} room={room} state={state} song={offer} />}
     </div>
   )
@@ -571,12 +693,13 @@ function Tv({ room, state, app }) {
   const people = entries(state.people).filter((x) => x.online)
   return (
     <div class="tv">
-      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} />
+      <Glow color={p ? p.color : '#8B3DFF'} />
+      <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} people={state.people} />
       <div class="tv-left">
         <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />
         {!now && <div class="tv-idle"><h1 class="logo"><span>Karaokê</span><span>da Galera</span></h1><p>{people.length ? 'Coloque uma música na fila para começar' : 'Entre na sala pelo celular'}</p><div class="tv-faces">{people.map((x) => <span key={x.id}><Face p={x} size="big" />{x.name}</span>)}</div></div>}
-        {now && now.phase === 'score' && <div class="tv-score"><Score state={state} key={now.songId} /></div>}
-        {playing && <p class="tv-now"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{state.playback && state.playback.state === 'blocked' ? 'Toque no vídeo ou aperte OK para começar' : state.songs[now.songId].title}</span></span></p>}
+        {now && now.phase === 'score' && <div class="tv-score"><Score room={room} state={state} key={now.songId} /></div>}
+        {playing && <p class="tv-now"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{state.playback && state.playback.state === 'blocked' ? 'Toque no vídeo ou aperte OK para começar' : state.songs[now.songId].title}</span><Progress room={room} playback={state.playback} /></span></p>}
       </div>
       <aside class="tv-side">
         <Invite link={link} code={room.code} />

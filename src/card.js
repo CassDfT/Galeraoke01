@@ -1,3 +1,5 @@
+import { showScore } from './logic.js'
+
 // Cartão da noite em imagem, para mandar no WhatsApp.
 export async function drawCard(s) {
   await document.fonts.load('80px "Bowlby One"')
@@ -12,11 +14,15 @@ export async function drawCard(s) {
     g.fillStyle = color
     g.fillText(t, x, y)
   }
-  const ink = '#0A0D45', body = 'Figtree Variable'
-  g.fillStyle = '#1F2BC4'
+  const ink = '#140C26', body = 'Figtree Variable'
+  const bg = g.createLinearGradient(0, 0, 1080, 1350)
+  bg.addColorStop(0, '#3A1478')
+  bg.addColorStop(0.5, '#140C26')
+  bg.addColorStop(1, '#14245C')
+  g.fillStyle = bg
   g.fillRect(0, 0, 1080, 1350)
   text('Karaokê da Galera', 80, 150, 78, '#FFFFFF')
-  text(`${new Date().toLocaleDateString('pt-BR')}, ${s.total} ${s.total === 1 ? 'música' : 'músicas'} e ${s.singers} ${s.singers === 1 ? 'cantor' : 'cantores'}`, 80, 215, 38, '#C6CBFF', body)
+  text(`${new Date().toLocaleDateString('pt-BR')}, ${s.total} ${s.total === 1 ? 'música' : 'músicas'} e ${s.singers} ${s.singers === 1 ? 'cantor' : 'cantores'}`, 80, 215, 38, '#CFC4EA', body)
   let y = 270
   const block = (h, color, label, name, detail, size) => {
     g.fillStyle = color
@@ -26,9 +32,9 @@ export async function drawCard(s) {
     if (detail) text(detail, 80, y + h - 36, 36, ink, body)
     y += h
   }
-  if (s.mvp) block(390, s.mvp.who.color, 'MVP do rolê', `${s.mvp.who.avatar} ${s.mvp.who.name}`, `Média ${s.mvp.avg} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`, 150)
-  if (s.best) block(225, s.best.who.color, 'Maior nota', `${s.best.score} de ${s.best.who.name}`, s.best.title, 72)
-  if (s.topFan) block(225, s.topFan.who.color, 'Mais mandou emoji', `${s.topFan.who.avatar} ${s.topFan.who.name}`, `${s.topFan.emojis} emojis`, 72)
+  if (s.mvp) block(390, s.mvp.who.color, 'MVP do rolê', `${s.mvp.who.avatar} ${s.mvp.who.name}`, `Média ${showScore(s.mvp.avg)} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`, 150)
+  if (s.best) block(225, s.best.who.color, 'Maior nota', `${showScore(s.best.score)} de ${s.best.who.name}`, s.best.title, 72)
+  if (s.topFan) block(225, s.topFan.who.color, 'Mais mandou emoji', `${s.topFan.who.avatar} ${s.topFan.who.name}`, `${s.topFan.emojis} ${s.topFan.emojis === 1 ? 'emoji' : 'emojis'}`, 72)
   if (s.topSong) block(190, '#FFFFFF', s.topSong.times > 1 ? `Mais cantada, ${s.topSong.times} vezes` : 'Música da noite', s.topSong.title, '', 62)
   return c
 }

@@ -77,7 +77,7 @@ try {
   assert.match(await tv.locator('.call-name').innerText(), /Ana/)
   await ana.getByText('É a sua vez!').waitFor()
   await ana.waitForTimeout(500)
-  await snap(ana, '5-sua-vez')
+  await snap(ana, '5-sua-vez'); await snap(tv, '5b-vez-tv')
   await click(ana, 'Esperar')
   await add(beto, 2, 'Música Dois', 'Cida')
   await click(cida, 'Aceitar')
@@ -85,10 +85,10 @@ try {
   await click(ana, 'Começar já')
 
   // plateia vota; cantora não tem votos; só host e cantora têm controles
-  await beto.getByRole('button', { name: 'Arrasou' }).waitFor()
-  for (let i = 0; i < 12; i++) await beto.getByRole('button', { name: 'Arrasou' }).click({ force: true, timeout: 1000 }).catch(() => {})
+  await beto.getByRole('button', { name: 'Fogo' }).waitFor()
+  for (let i = 0; i < 12; i++) await beto.getByRole('button', { name: 'Fogo' }).click({ force: true, timeout: 1000 }).catch(() => {})
   await cida.getByRole('button', { name: 'Palmas' }).click()
-  assert.equal(await ana.getByRole('button', { name: 'Arrasou' }).count(), 0)
+  assert.equal(await ana.getByRole('button', { name: 'Fogo' }).count(), 0)
   assert.equal(await beto.getByRole('button', { name: 'Pausar' }).count(), 0)
   assert.equal(await ana.getByRole('button', { name: 'Pausar' }).count(), 1)
   await beto.getByText('Seus emojis acabaram').waitFor()
@@ -131,15 +131,17 @@ try {
   // nota sai no fim e a próxima é da Cida
   await tv.locator('.score-n').waitFor()
   await tv.waitForTimeout(1900)
+  await snap(tv, '9b-nota-tv'); await snap(beto, '9c-nota')
   // Beto: média 10; Cida: média 8; todos votaram => 9*9 + 10 = 91
-  assert.equal(await tv.locator('.score-n').innerText(), '91')
+  assert.equal(await tv.locator('.score-n').innerText(), '9,1')
   await cida.getByText('É a sua vez!').waitFor()
   await tv.reload() // palco recarregado no meio da festa continua
   await click(cida, 'Começar já')
-  await cida.getByText('Você está cantando').waitFor()
+  await cida.getByText('Cantando agora').waitFor()
   await cida.waitForTimeout(2500)
   await click(cida, 'Encerrar música')
   await beto.getByText('Ninguém votou nessa').waitFor()
+  await click(beto, 'Ver placar geral'); await beto.getByText('Média das notas').waitFor(); await click(beto, 'Fechar')
 
   await click(ana, 'Festa e palco'); await snap(ana, '10-festa')
   await click(ana, 'Encerrar a festa'); await ana.locator('button.main', { hasText: 'Encerrar a festa' }).click()
