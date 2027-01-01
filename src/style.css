@@ -354,3 +354,12 @@ body { background: var(--noite); -webkit-text-size-adjust: 100%; }
   .app .swatches button { min-height: 44px; }
   .app .profile form > * + * { margin-top: 10px; }
 }
+
+/* fotos, parabéns, motivação e títulos */
+.app img.face { object-fit: cover; display: inline-block; }
+.hidden-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.app .photo-btn { display: inline-flex; align-items: center; min-height: 48px; padding: 10px 18px; border-radius: 12px; background: var(--painel); border: 1px dashed #B98AFF; cursor: pointer; }
+.app .selfie { margin-top: 4px; }
+.app .celebra { margin: 10px 0 0 !important; font: 400 20px/1.25 var(--letra); color: var(--amarelo); }
+.app .motiva { padding: 16px; border-radius: 16px; background: linear-gradient(115deg, #2B3A9E, #6A1FC2); }
+.app .motiva p { font-weight: 700; font-size: 17px; }

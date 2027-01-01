@@ -5,7 +5,7 @@
         ".read": "auth != null",
         "meta": {
           ".write": "auth != null && newData.child('host').val() === auth.uid && (!data.exists() || data.child('host').val() === auth.uid)",
-          ".validate": "$code.matches(/^[A-Z]{5}$/) && newData.hasChildren(['host', 'createdAt'])"
+          ".validate": "$code.matches(/^[A-Z]{5}$/) && newData.hasChildren(['host', 'createdAt']) && (!newData.child('name').exists() || newData.child('name').val().length <= 30)"
         },
         "people": {
           "$uid": {
@@ -14,6 +14,7 @@
             "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
             "color": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9A-F]{6}$/)" },
             "avatar": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "photo": { ".validate": "newData.isString() && newData.val().length <= 60000" },
             "joinedAt": { ".validate": "newData.isNumber()" },
             "online": { ".validate": "newData.isBoolean()" },
             "$other": { ".validate": false }
@@ -40,7 +41,7 @@
           "$song": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid && root.child('rooms/' + $code + '/people/' + auth.uid).exists() && root.child('rooms/' + $code + '/now/songId').val() === $song && root.child('rooms/' + $code + '/now/phase').val() === 'play' && root.child('rooms/' + $code + '/now/singer').val() !== auth.uid",
-              ".validate": "newData.hasChildren(['fogo', 'amor', 'palma', 'riso', 'tomate']) && newData.child('fogo').val() + newData.child('amor').val() + newData.child('palma').val() + newData.child('riso').val() + newData.child('tomate').val() <= 10",
+              ".validate": "newData.hasChildren(['fogo', 'amor', 'palma', 'riso', 'tomate'])",
               "$emoji": { ".validate": "newData.isNumber() && newData.val() >= 0 && $emoji.matches(/^(fogo|amor|palma|riso|tomate)$/)" }
             }
           }

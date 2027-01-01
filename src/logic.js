@@ -3,7 +3,7 @@
 export const CALL_MS = 10000
 export const SCORE_MS = 10000
 export const OFFER_MS = 20000
-export const MAX_VOTES = 10
+export const MAX_VOTES = 10 // só para a demonstração; as reações não têm limite na festa
 
 export const EMOJIS = [
   { id: 'fogo', char: '🔥', value: 10, label: 'Fogo' },
@@ -122,7 +122,13 @@ export function nightSummary(state) {
   const fan = Object.keys(sent).sort((a, b) => sent[b] - sent[a])[0]
 
   const best = done.filter((s) => s.result && s.result.score != null).sort((a, b) => b.result.score - a.result.score)[0]
+  const most = ranking.slice().sort((a, b) => b.songs - a.songs || (b.avg || 0) - (a.avg || 0))[0]
   return {
+    titles: {
+      interacao: fan && sent[fan] ? { who: who(fan), emojis: sent[fan] } : null,
+      cantou: most || null,
+      pontuacao: best ? { who: who(best.singer), score: best.result.score, title: best.title } : null,
+    },
     total: done.length,
     singers: ranking.length,
     ranking,
@@ -136,3 +142,17 @@ export function nightSummary(state) {
 /** Nota interna de 0 a 100, mostrada de 0 a 10: 94 vira "9,4". */
 export const showScore = (n) => (n == null ? 'sem nota' : n >= 100 ? '10' : (n / 10).toFixed(1).replace('.', ','))
 export const cheer = (n) => (n >= 90 ? 'Showzaço!' : n >= 75 ? 'Mandou bem!' : n >= 50 ? 'Valeu a coragem!' : 'Faltou ensaio!')
+
+export const MOTIVA = [
+  'Ainda sem música na fila? Escolha a sua e mostre para a galera.',
+  'A plateia está esperando você. Qual música é a sua?',
+  'Você tem talento de sobra. Coloque uma música e vá para o palco.',
+  'Ninguém canta sozinho nesta festa. Adicione uma música e chame alguém!',
+]
+export const CELEBRA = [
+  'Mandou bem demais! A galera aplaudiu.',
+  'Essa vai para a história da festa!',
+  'Show de bola! Bora para a próxima?',
+  'Deu o sangue no palco. Parabéns!',
+]
+export const pick = (list, seed) => list[Math.abs(Math.floor(seed)) % list.length]

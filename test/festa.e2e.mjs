@@ -109,7 +109,7 @@ try {
   assert.equal(await ana.getByRole('button', { name: 'Fogo' }).count(), 0)
   assert.equal(await beto.getByRole('button', { name: 'Pausar' }).count(), 0)
   assert.equal(await ana.getByRole('button', { name: 'Pausar' }).count(), 1)
-  await beto.getByText('Seus emojis acabaram').waitFor()
+  await beto.getByText('reações suas nesta música').waitFor()
   await snap(beto, '6-plateia'); await snap(tv, '7-tv')
   // a letra converge para o palco em poucos segundos
   let drift = NaN
@@ -134,7 +134,7 @@ try {
   const sid = room.now.songId
   const song = { videoId: 'teste000009', title: 'x', by: uidOf('Beto'), singer: uidOf('Beto'), status: 'queued', addedAt: 1 }
   assert.equal(await tries(`votes/${sid}/${uidOf('Beto')}`, full({ fogo: 3 })), 200, 'voto normal')
-  assert.equal(await tries(`votes/${sid}/${uidOf('Beto')}`, full({ fogo: 11 })), 401, 'votos demais')
+  assert.equal(await tries(`votes/${sid}/${uidOf('Beto')}`, full({ fogo: 11 })), 200, 'reações sem limite')
   assert.equal(await tries(`votes/${sid}/${uidOf('Cida')}`, full({ tomate: 1 })), 401, 'votar por outro')
   assert.equal(await tries('now/phase', 'score'), 401, 'mexer no palco')
   assert.equal(await tries('cmd/x', { type: 'skip', songId: sid }), 401, 'pular sem ser host nem cantor')

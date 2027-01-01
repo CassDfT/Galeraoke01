@@ -1,7 +1,7 @@
 import { h, Fragment } from 'preact'
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
-import { EMOJIS, COLORS, AVATARS, MAX_VOTES, OFFER_MS, CALL_MS, newCode, cleanCode, parseYouTube, entries, fairQueue, voteTotal, nightSummary, scoreSong, showScore, cheer } from './logic.js'
+import { EMOJIS, COLORS, AVATARS, MAX_VOTES, OFFER_MS, CALL_MS, newCode, cleanCode, parseYouTube, entries, fairQueue, voteTotal, nightSummary, scoreSong, showScore, cheer, MOTIVA, CELEBRA, pick } from './logic.js'
 import { Engine, returnSong } from './engine.js'
 import { Follower } from './sync.js'
 import { jingle, ding, buzz } from './sound.js'
@@ -38,7 +38,7 @@ function pickColor(used) {
 
 // ---------- peças ----------
 
-const Face = ({ p, size = '' }) => <span class={'face ' + size} style={{ background: p.color }} aria-hidden="true">{p.avatar}</span>
+const Face = ({ p, size = '' }) => (p.photo ? <img class={'face ' + size} src={p.photo} alt="" /> : <span class={'face ' + size} style={{ background: p.color }} aria-hidden="true">{p.avatar}</span>)
 
 function QR({ text }) {
   const svg = useMemo(() => {
@@ -268,12 +268,14 @@ function Score({ room, state, power, onBoard }) {
     }, 40)
     return () => clearInterval(t)
   }, [n.songId, r.score])
+  const mine = n.singer === room.uid
   const place = 1 + entries(state.songs).filter((x) => x.status === 'done' && x.result && x.result.score > r.score).length
   return (
     <div class="score" role="status">
       {r.score >= 75 && <Confetti color={p.color} />}
-      <h2>Fim da música!</h2>
+      <h2>{mine ? 'Parabéns, você cantou!' : 'Fim da música!'}</h2>
       <p class="score-who"><Face p={p} size="big" /><span><strong>{p.name}</strong><span>{s.title}</span></span></p>
+      {mine && <p class="celebra">{pick(CELEBRA, (r.score || 0) + n.songId.length)}</p>}
       {r.score == null
         ? <p class="score-none">Ninguém votou nessa. Fica para a próxima!</p>
         : <>
@@ -305,11 +307,10 @@ function EmojiPad({ room, state }) {
   const id = state.now.songId
   const votes = (state.votes || {})[id] || {}
   const my = votes[room.uid]
-  const left = MAX_VOTES - voteTotal(my)
+  const total = voteTotal(my)
   const audience = entries(state.people).filter((p) => p.online && p.id !== state.now.singer).length
   const live = scoreSong(votes, audience)
   const vote = (e) => {
-    if (left <= 0) return
     const v = {}
     for (const x of EMOJIS) v[x.id] = ((my && my[x.id]) || 0) + (x.id === e.id ? 1 : 0)
     buzz(15)
@@ -320,11 +321,11 @@ function EmojiPad({ room, state }) {
       <h2>Mande reações para o palco</h2>
       <div class="pad-grid">
         {EMOJIS.map((e) => (
-          <button key={e.id} class={my && my[e.id] ? 'emoji on' : 'emoji'} disabled={left <= 0} onClick={() => vote(e)} aria-label={e.label}>
+          <button key={e.id} class={my && my[e.id] ? 'emoji on' : 'emoji'} onClick={() => vote(e)} aria-label={e.label}>
             <b>{e.char}</b><span>{e.label}</span>{live.counts[e.id] ? <i>x{live.counts[e.id]}</i> : null}
           </button>
         ))}
-        <div class="left"><b>{left}</b><span>{left > 0 ? (left === 1 ? 'emoji restante' : 'emojis restantes') : 'Seus emojis acabaram'}</span></div>
+        <div class="left"><b>{total}</b><span>{total === 1 ? 'reação sua nesta música' : 'reações suas nesta música'}</span></div>
       </div>
       <div class="live"><span>Nota até agora</span><Stars score={live.score} /></div>
     </div>
@@ -548,12 +549,31 @@ function Profile({ state, saved, onSave }) {
     color: saved && used.indexOf(saved.color) < 0 ? saved.color : pickColor(used),
   }))
   const name = p.name.trim()
+  const selfie = (file) => {
+    const url = URL.createObjectURL(file)
+    const im = new Image()
+    im.onload = () => {
+      const c = document.createElement('canvas')
+      c.width = c.height = 160
+      const side = Math.min(im.width, im.height)
+      c.getContext('2d').drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 160, 160)
+      set((q) => ({ ...q, photo: c.toDataURL('image/jpeg', 0.72) }))
+      URL.revokeObjectURL(url)
+    }
+    im.onerror = () => URL.revokeObjectURL(url)
+    im.src = url
+  }
   return (
     <main class="profile">
       <div class="profile-me"><Glow color={p.color} /><Face p={p} size="huge" /><strong>{name || 'Seu nome'}</strong></div>
       <form onSubmit={(e) => { e.preventDefault(); if (name) onSave({ ...p, name }) }}>
         <div class="field"><label for="name">Como a galera te chama?</label>
           <input id="name" value={p.name} maxLength={16} autocomplete="nickname" onInput={(e) => set({ ...p, name: e.target.value })} /></div>
+        <div class="field selfie">
+          <label class="photo-btn" for="selfie">{p.photo ? 'Trocar a selfie' : 'Adicionar uma selfie (opcional)'}</label>
+          <input id="selfie" class="hidden-input" type="file" accept="image/*" capture="user" onChange={(e) => e.target.files[0] && selfie(e.target.files[0])} />
+          {p.photo && <button type="button" class="plain" onClick={() => set({ ...p, photo: undefined })}>Usar o avatar</button>}
+        </div>
         <fieldset class="field"><legend>Sua cor</legend><div class="swatches">{COLORS.map((c, i) => (
           <button type="button" key={c} class={c === p.color ? 'on' : ''} style={{ background: c }} aria-label={`Cor ${i + 1}`} aria-pressed={c === p.color} onClick={() => set({ ...p, color: c })} />
         ))}</div></fieldset>
@@ -568,6 +588,17 @@ function Profile({ state, saved, onSave }) {
 
 const Invite = ({ link, code }) => <div class="invite"><QR text={link} /><div><p>Aponte a câmera ou digite o código</p><strong class="bigcode">{code}</strong></div></div>
 
+function Rename({ room, name }) {
+  const [v, setV] = useState(name || '')
+  const [saved, setSaved] = useState(false)
+  const save = () => room.update({ 'meta/name': v.trim().slice(0, 30) || null }).then(() => setSaved(true))
+  return (
+    <div class="field"><label for="sala-nome">Nome que aparece para todos</label>
+      <div class="row"><input id="sala-nome" value={v} maxLength={30} placeholder={'Sala ' + room.code} onInput={(e) => { setV(e.target.value); setSaved(false) }} /><button onClick={save}>{saved ? 'Salvo' : 'Salvar'}</button></div>
+    </div>
+  )
+}
+
 function PartySheet({ room, state, link, clientId, demo, onClose }) {
   const host = state.meta.host === room.uid
   const [sure, setSure] = useState(false)
@@ -579,6 +610,8 @@ function PartySheet({ room, state, link, clientId, demo, onClose }) {
       <h3>Quem está aqui</h3>
       <div class="chips">{entries(state.people).map((p) => <span key={p.id} class={p.online ? 'chip' : 'chip off'}><Face p={p} />{p.name}{state.meta.host === p.id ? ' (host)' : ''}</span>)}</div>
       {host && <>
+        <h3>Nome da sala</h3>
+        <Rename room={room} name={state.meta.name} />
         <h3>Palco</h3>
         <p class="quiet">{here ? 'O vídeo e o som saem deste celular.' : state.stage ? 'O vídeo e o som saem de outra tela.' : 'Nenhuma tela escolhida.'}</p>
         {!here && <button class="wide" onClick={() => claim(room, clientId)}>Tocar neste celular</button>}
@@ -621,8 +654,9 @@ function Summary({ room, state, tv, demo }) {
       {s.total === 0 && <p class="quiet">Ninguém cantou desta vez.</p>}
       <div class="awards">
         {s.mvp && <Award big label="MVP do rolê" who={s.mvp.who} detail={`Média ${showScore(s.mvp.avg)} em ${s.mvp.songs} ${s.mvp.songs === 1 ? 'música' : 'músicas'}`} />}
-        {s.best && <Award label="Maior nota" who={s.best.who} detail={`${showScore(s.best.score)} em ${s.best.title}`} />}
-        {s.topFan && <Award label="Mais mandou emoji" who={s.topFan.who} detail={`${s.topFan.emojis} ${s.topFan.emojis === 1 ? 'emoji' : 'emojis'}`} />}
+        {s.titles.interacao && <Award label="Mais interações" who={s.titles.interacao.who} detail={`${s.titles.interacao.emojis} ${s.titles.interacao.emojis === 1 ? 'reação' : 'reações'}`} />}
+        {s.titles.cantou && <Award label="Mais cantou" who={s.titles.cantou.who} detail={`${s.titles.cantou.songs} ${s.titles.cantou.songs === 1 ? 'música' : 'músicas'}`} />}
+        {s.titles.pontuacao && <Award label="Melhor pontuação" who={s.titles.pontuacao.who} detail={`${showScore(s.titles.pontuacao.score)} em ${s.titles.pontuacao.title}`} />}
         {s.topSong && <Award label={s.topSong.times > 1 ? `Mais cantada, ${s.topSong.times} vezes` : 'Música da noite'} detail={s.topSong.title} />}
       </div>
       {!tv && s.total > 0 && <button class="main wide" onClick={share}>Compartilhar o resumo</button>}
@@ -667,6 +701,7 @@ function Phone({ room, state, app }) {
   const phase = now ? now.phase : ''
   useEffect(() => setTab(phase === 'play' || phase === 'score' ? 'palco' : 'fila'), [phase, now && now.songId])
 
+  const motivate = !singing && !playing && !entries(state.songs).some((s) => s.by === room.uid && (s.status === 'queued' || s.status === 'offered'))
   const notices = <>
     {request && <div class="ask"><p>Uma tela quer ser o palco da sala. O vídeo e o som vão sair dela.</p><div class="row"><button class="main" onClick={() => claim(room, request.client, request.id)}>Liberar tela</button><button onClick={() => room.update({ ['stageRequests/' + request.id]: null })}>Recusar</button></div></div>}
     {failed && <p class="note">“{failed.title}” {failed.why === 'blocked' ? 'não pode tocar fora do YouTube' : 'não abriu'} e saiu da fila. Tente outra versão.</p>}
@@ -690,7 +725,7 @@ function Phone({ room, state, app }) {
       {p && <Glow color={p.color} />}
       <Rain votes={now && (state.votes || {})[now.songId]} songId={now && now.songId} people={state.people} />
       <header class="bar">
-        <button class="plain who" onClick={() => setSheet('party')}><Face p={me} /><span>Sala {room.code}</span></button>
+        <button class="plain who" onClick={() => setSheet('party')}><Face p={me} /><span>{state.meta.name || 'Sala ' + room.code}</span></button>
         <button class="small" onClick={() => setSheet('party')}>{host ? 'Festa e palco' : 'Convidar'}</button>
       </header>
       {isStage && <StagePlayer room={room} clientId={clientId} makePlayer={makePlayer} visible={!!playing} />}
@@ -699,6 +734,7 @@ function Phone({ room, state, app }) {
         ? <div class="body" key="fila">
           {notices}
           {card}
+          {motivate && <section class="motiva"><p>{pick(MOTIVA, room.now() / 60000)}</p></section>}
           <button class="main wide" onClick={() => setSheet('add')}>Adicionar música</button>
           <Queue room={room} state={state} />
         </div>
@@ -776,7 +812,7 @@ function Room({ code, tv, app, onLeave }) {
   if (state.meta.endedAt) return <Summary room={room} state={state} tv={tv} demo={!!app.catalog} />
   if (tv) return <Tv room={room} state={state} app={view} />
   if (!joined) return <Profile state={state} saved={app.saved.get('profile')} onSave={(p) => {
-    const me = { name: p.name, color: p.color, avatar: p.avatar }
+    const me = { name: p.name, color: p.color, avatar: p.avatar, ...(p.photo ? { photo: p.photo } : {}) }
     app.saved.set('profile', me)
     room.update({ ['people/' + room.uid]: { ...me, joinedAt: Math.round(room.now()), online: true } })
   }} />
