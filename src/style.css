@@ -159,6 +159,16 @@ body { background: var(--noite); -webkit-text-size-adjust: 100%; }
 .app .offer .face { margin-top: 0; }
 .offer-song { font: 400 24px/1.25 var(--letra); }
 
+/* resultados da busca */
+.app .results { margin-top: 10px; }
+.app .results button { display: flex; align-items: center; width: 100%; margin-bottom: 8px; padding: 8px; text-align: left; }
+.app .results button.on { background: #4B218C; border-color: #B98AFF; }
+.results img { flex: none; width: 96px; height: 72px; object-fit: cover; border-radius: 8px; margin-right: 12px; }
+.results span { min-width: 0; }
+.results strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; line-height: 1.3; }
+.results small { display: block; margin-top: 2px; color: var(--bruma); font-size: 13px; }
+.sync .field { padding-bottom: 14px; }
+
 /* letra de videokê: preenche da esquerda para a direita */
 .sung { color: transparent; -webkit-background-clip: text; background-clip: text; -webkit-box-decoration-break: clone; box-decoration-break: clone; background-image: linear-gradient(90deg, var(--cheia, var(--amarelo)) var(--f), #fff var(--f)); overflow-wrap: anywhere; }
 

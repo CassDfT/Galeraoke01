@@ -37,8 +37,16 @@ const join = async (p, name, code) => {
 }
 const add = async (p, n, title, who) => {
   await click(p, 'Adicionar música')
-  await p.getByLabel('Link do vídeo').fill('https://youtu.be/teste00000' + n)
-  await p.getByLabel('Nome que aparece na fila').fill(title)
+  if (n === 2) { // pela busca (API simulada)
+    await p.getByLabel('Procure a música').fill('dois')
+    await click(p, 'Buscar')
+    await p.getByRole('button', { name: /Música Dois/ }).click()
+    await snap(p, '3b-busca')
+  } else {
+    await p.getByText('Colar um link do YouTube').click()
+    await p.getByLabel('Link do vídeo').fill('https://youtu.be/teste00000' + n)
+    await p.getByLabel('Nome que aparece na fila').fill(title)
+  }
   if (who) await click(p, who)
   await click(p, who ? 'Convidar ' + who : 'Colocar na fila')
   await p.getByRole('dialog').waitFor({ state: 'detached' })
@@ -46,7 +54,10 @@ const add = async (p, n, title, who) => {
 
 try {
   const [ana, beto, cida, tv] = await Promise.all([device('Ana'), device('Beto'), device('Cida'), device('TV', { width: 1280, height: 720 })])
-  for (const p of [ana, beto, cida, tv]) await p.route(/youtube\.com\/oembed|noembed/, (r) => r.abort())
+  for (const p of [ana, beto, cida, tv]) {
+    await p.route(/youtube\.com\/oembed|noembed/, (r) => r.abort())
+    await p.route(/googleapis\.com\/youtube/, (r) => r.fulfill({ json: { items: [{ id: { videoId: 'teste000002' }, snippet: { title: 'Música Dois', channelTitle: 'Canal &amp; Cia', thumbnails: {} } }] }, headers: { 'access-control-allow-origin': '*' } }))
+  }
   await ana.goto(url + '?teste=1')
   await ana.getByLabel('Código da sala').waitFor()
   await snap(ana, '1-entrada')

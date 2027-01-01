@@ -9,3 +9,7 @@ export const firebaseConfig = {
   messagingSenderId: '627168173658',
   appId: '1:627168173658:web:0683a7f1f84f3ce1b58263',
 }
+
+// Chave da YouTube Data API v3, para buscar músicas dentro do app. Também fica visível no site:
+// restrinja a chave ao endereço do site e a essa API. Vazia, o app pede para colar o link.
+export const youtubeKey = ''

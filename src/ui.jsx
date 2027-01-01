@@ -348,16 +348,56 @@ function Sync({ room, state, open }) {
 
 // ---------- adicionar e fila ----------
 
-function AddSheet({ room, state, catalog, initial, onClose }) {
+function Search({ search, picked, onPick }) {
+  const [q, setQ] = useState('')
+  const [list, setList] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  const go = async (e) => {
+    e.preventDefault()
+    if (!q.trim() || busy) return
+    setBusy(true); setFail(''); onPick(null)
+    try { setList(await search(q)) } catch (err) {
+      setList(null)
+      setFail(err.message === 'quota' ? 'As buscas de hoje acabaram. Cole o link do vídeo logo abaixo.' : 'A busca não respondeu. Tente de novo ou cole o link logo abaixo.')
+    }
+    setBusy(false)
+    if (document.activeElement) document.activeElement.blur()
+  }
+  const shown = picked ? [picked] : list
+  return (
+    <div class="field">
+      <form onSubmit={go}>
+        <label for="find">Procure a música</label>
+        <div class="row"><input id="find" type="search" enterkeyhint="search" value={q} onInput={(e) => setQ(e.target.value)} placeholder="Nome da música ou artista" /><button disabled={busy}>{busy ? 'Buscando' : 'Buscar'}</button></div>
+      </form>
+      {fail && <p class="warn">{fail}</p>}
+      {shown && shown.length === 0 && <p class="quiet">Nada encontrado. Tente outro nome.</p>}
+      {shown && shown.length > 0 && <>
+        <ul class="results">{shown.map((v) => (
+          <li key={v.videoId}><button class={picked ? 'on' : ''} aria-pressed={!!picked} onClick={() => onPick(v)}>
+            {v.thumb && <img src={v.thumb} alt="" width="96" height="72" />}
+            <span><strong>{v.title}</strong><small>{v.channel}</small></span>
+          </button></li>
+        ))}</ul>
+        {picked ? <button class="plain" onClick={() => onPick(null)}>Escolher outro vídeo</button> : <p class="quiet">Resultados do YouTube</p>}
+      </>}
+    </div>
+  )
+}
+
+function AddSheet({ room, state, catalog, search, initial, onClose }) {
+  const [picked, setPicked] = useState(null)
   const [text, setText] = useState(initial || '')
   const [find, setFind] = useState('')
   const [info, setInfo] = useState(null)
   const [title, setTitle] = useState('')
   const [singer, setSinger] = useState(room.uid)
   const [fail, setFail] = useState('')
-  const id = parseYouTube(text)
+  const id = picked ? picked.videoId : parseYouTube(text)
+  const pick = (v) => { setPicked(v); setText(''); setInfo(v ? { title: v.title } : null); setTitle(v ? v.title.slice(0, 120) : '') }
   useEffect(() => {
-    if (catalog) return
+    if (catalog || picked) return
     setInfo(null); setTitle('')
     if (!id) return
     let off = false
@@ -380,6 +420,19 @@ function AddSheet({ room, state, catalog, initial, onClose }) {
         <ul class="pick">{catalog.map((c) => (
           <li key={c.videoId}><button class={id === c.videoId ? 'on' : ''} onClick={() => { setText('https://youtu.be/' + c.videoId); setTitle(c.title) }}>{c.title}</button></li>
         ))}</ul>
+      ) : search ? (
+        <>
+          <Search search={search} picked={picked} onPick={pick} />
+          {!picked && <details class="sync" open={!!initial}>
+            <summary>Colar um link do YouTube</summary>
+          <div class="field">
+            <label for="link">Link do vídeo</label>
+            <div class="row"><input id="link" value={text} onInput={(e) => { setPicked(null); setText(e.target.value) }} placeholder="https://youtu.be/…" inputMode="url" />
+              {navigator.clipboard && navigator.clipboard.readText && <button onClick={paste}>Colar</button>}</div>
+            {text && !id && <p class="warn">Esse link não é de um vídeo do YouTube.</p>}
+          </div>
+          </details>}
+        </>
       ) : (
         <>
           <form class="field" onSubmit={(e) => { e.preventDefault(); window.open(searchUrl(find), '_blank', 'noopener') }}>
@@ -389,7 +442,7 @@ function AddSheet({ room, state, catalog, initial, onClose }) {
           </form>
           <div class="field">
             <label for="link">Link do vídeo</label>
-            <div class="row"><input id="link" value={text} onInput={(e) => setText(e.target.value)} placeholder="https://youtu.be/…" inputMode="url" />
+            <div class="row"><input id="link" value={text} onInput={(e) => { setPicked(null); setText(e.target.value) }} placeholder="https://youtu.be/…" inputMode="url" />
               {navigator.clipboard && navigator.clipboard.readText && <button onClick={paste}>Colar</button>}</div>
             {text && !id && <p class="warn">Esse link não é de um vídeo do YouTube.</p>}
           </div>
@@ -587,7 +640,7 @@ function useJingle(now, on) {
 }
 
 function Phone({ room, state, app }) {
-  const { clientId, makePlayer, link, catalog, pending } = app
+  const { clientId, makePlayer, link, catalog, search, pending } = app
   const [sheet, setSheet] = useState(pending.current ? 'add' : null)
   const { now, playback } = state
   const me = person(state, room.uid)
@@ -665,7 +718,7 @@ function Phone({ room, state, app }) {
         {nav('palco', singing ? 'palco' : 'voto', singing ? 'Cantar' : 'Votar', tab === 'palco', () => setTab('palco'))}
       </nav>
       {covered && <div class="cover"><Call room={room} state={state} mine={singing} controls={power} /></div>}
-      {sheet === 'add' && <AddSheet room={room} state={state} catalog={catalog} initial={pending.current} onClose={() => { pending.current = ''; setSheet(null) }} />}
+      {sheet === 'add' && <AddSheet room={room} state={state} catalog={catalog} search={search} initial={pending.current} onClose={() => { pending.current = ''; setSheet(null) }} />}
       {sheet === 'party' && <PartySheet room={room} state={state} link={link} clientId={clientId} demo={!!catalog} onClose={() => setSheet(null)} />}
       {sheet === 'board' && <Board state={state} onClose={() => setSheet(null)} />}
       {offer && <Offer key={offer.id} room={room} state={state} song={offer} />}

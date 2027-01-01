@@ -3,7 +3,8 @@ import './style.css'
 import { App } from './ui.jsx'
 import { connectFirebase } from './db-firebase.js'
 import { createYouTubePlayer, createFakePlayer } from './player.js'
-import { firebaseConfig } from './config.js'
+import { firebaseConfig, youtubeKey } from './config.js'
+import { makeSearch } from './youtube.js'
 import { cleanCode, parseYouTube } from './logic.js'
 
 const root = document.getElementById('root')
@@ -43,7 +44,8 @@ async function main() {
   }
   onRoute({ code, tv })
   const app = {
-    client, clientId, saved, onRoute, pending: { current: shared },
+    client, clientId, saved, onRoute,
+    search: testing || youtubeKey ? makeSearch(testing ? 'teste' : youtubeKey, saved) : null, pending: { current: shared },
     linkFor: (c) => `${home}?sala=${c}`,
     makePlayer: testing ? (el, o) => createFakePlayer(el, { ...o, length: 16 }) : createYouTubePlayer,
   }
